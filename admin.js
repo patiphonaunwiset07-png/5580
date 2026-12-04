@@ -246,8 +246,8 @@ async function loadDashboard(isRealtime = false) {
     // แชมป์แต่ละข้อ
     document.getElementById('topQuestionsList').innerHTML = topByQuestion.map(item => `
       <div class="flex items-center justify-between bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-lg border border-slate-100 dark:border-slate-700">
-        <span>${item.question}</span>
-        <span class="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${item.winners} (${item.score})</span>
+        <span>${escapeHtml(item.question)}</span>
+        <span class="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${escapeHtml(item.winners)} (${Number(item.score || 0)})</span>
       </div>
     `).join('');
 
@@ -364,8 +364,8 @@ function openRadarModal(nickname) {
 
   document.getElementById('radarModalBreakdown').innerHTML = dashboardCache.activeQuestions.map((q, i) => `
     <div class="flex justify-between items-center bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-lg">
-      <span>${q.title}</span>
-      <span class="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${row.scores[i]} คะแนน</span>
+      <span>${escapeHtml(q.title)}</span>
+      <span class="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${Number(row.scores[i] || 0)} คะแนน</span>
     </div>
   `).join('');
 }

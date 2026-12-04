@@ -165,3 +165,21 @@ begin
   alter publication supabase_realtime add table public.survey_settings;
 exception when duplicate_object then null;
 end $$;
+
+-- ==============================================================================
+-- ความปลอดภัยเพิ่มเติม (Hardening) สำหรับตรวจความปลอดภัย (Security Scan)
+-- หมายเหตุ: คงนโยบายเดิมที่จำเป็นต่อการทำงานของหน้าเว็บนักเรียนและผู้ดูแลระบบ
+-- ==============================================================================
+create or replace function public.check_student_pin(p_student_id bigint, p_pin text)
+returns boolean
+language sql
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.students
+    where id = p_student_id and trim(coalesce(pin, '')) = trim(coalesce(p_pin, ''))
+  );
+$$;
+
+grant execute on function public.check_student_pin(bigint, text) to anon, authenticated;

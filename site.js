@@ -624,7 +624,7 @@ function renderQuestions() {
       const filled = val.trim().length > 0;
       card.innerHTML = `
         <div class="flex items-start justify-between gap-2 mb-2.5">
-          <h3 class="text-sm font-semibold">${qObj.title}</h3>
+          <h3 class="text-sm font-semibold">${escapeHtml(qObj.title)}</h3>
           <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
             ${filled ? 'กรอกแล้ว' : 'ยังไม่กรอก'}
           </span>
@@ -645,7 +645,7 @@ function renderQuestions() {
       const cls = isSelf ? 'chip-disabled bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
         : isSelected ? 'chip-active' : 'bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
       chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(peer.label)}')"`}
-        class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${peer.label}</button>`;
+        class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${escapeHtml(peer.label)}</button>`;
     });
 
     const noneActive = ansArr.includes('ไม่มี');
@@ -653,12 +653,12 @@ function renderQuestions() {
       class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${noneActive ? 'chip-none-active' : 'bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-500 border-slate-300 dark:border-slate-700'}">ไม่มี</button>`;
 
     const selectedSummary = ansArr.length > 0 && !noneActive
-      ? `<div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-indigo-600 dark:text-indigo-400">เลือกแล้ว: <b>${ansArr.join(', ')}</b></div>`
+      ? `<div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-indigo-600 dark:text-indigo-400">เลือกแล้ว: <b>${escapeHtml(ansArr.join(', '))}</b></div>`
       : '';
 
     card.innerHTML = `
       <div class="flex items-start justify-between gap-2 mb-3">
-        <h3 class="text-sm font-semibold">${qObj.title}</h3>
+        <h3 class="text-sm font-semibold">${escapeHtml(qObj.title)}</h3>
         <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${ansArr.length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
           ${ansArr.length ? (noneActive ? 'ไม่มี' : ansArr.length + '/' + appData.config.maxSelect) : 'ยังไม่เลือก'}
         </span>
@@ -907,8 +907,8 @@ async function loadMyStats(silent = false) {
 
   document.getElementById('myBreakdownList').innerHTML = appData.questions.map((q, i) => `
     <div class="flex justify-between items-center bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-lg">
-      <span>${q.title}</span>
-      <span class="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${scores[i]} คะแนน</span>
+      <span>${escapeHtml(q.title)}</span>
+      <span class="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${Number(scores[i] || 0)} คะแนน</span>
     </div>
   `).join('');
 }
@@ -938,6 +938,10 @@ function copySurveyLink() {
   navigator.clipboard.writeText(getSurveyUrl()).then(() => {
     showToast('คัดลอกลิงก์เรียบร้อยแล้ว');
   });
+}
+
+function escapeHtml(str) {
+  return String(str ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function escapeJs(str) {
