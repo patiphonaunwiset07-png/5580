@@ -1,12 +1,12 @@
 const db = window.supabaseClient;
-const DRAFT_KEY = 'who_is_it_pro_draft_v2';
+const DRAFT_KEY = 'who_is_it_pro_draft_v3';
 
 let appData = {
   allStudents: [],
   filteredStudents: [],
   classrooms: [],
   questions: [],
-  peerChoices: [], // เก็บ { label: 'ชื่อที่โชว์บนปุ่ม', searchKey: 'คำค้นหา' }
+  peerChoices: [],
   submittedNames: [],
   config: {}
 };
@@ -18,15 +18,17 @@ let searchKeyword = '';
 let answers = [];
 let myRadarInstance = null;
 
-// ฟังก์ชันช่วยหาชื่อที่ใช้แสดงบนปุ่ม (ถ้ามีชื่อเล่นใช้ชื่อเล่น ถ้าไม่มีใช้ชื่อจริงตัดคำนำหน้า)
-function getDisplayLabel(student) {
+// ตัดคำนำหน้าออกเมื่อต้องแสดงชื่อจริงแบบสั้น (ถ้ามีชื่อเล่นแล้วจะใช้ชื่อเล่นแทน)
+function getShortRealName(fullName) {
+  return (fullName || '')
+    .replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '')
+    .trim();
+}
+
+function getStudentDisplayName(student) {
   const nick = (student.nickname || '').trim();
   if (nick) return nick;
-  const cleanFirst = (student.fullName || '')
-    .replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '')
-    .trim()
-    .split(/\s+/)[0];
-  return cleanFirst || student.fullName;
+  return getShortRealName(student.fullName) || student.fullName;
 }
 
 window.onload = async () => {
@@ -146,13 +148,14 @@ function renderStudentDropdown() {
   document.getElementById('liveStatusBadge').textContent = `ส่งแล้ว ${doneCount}/${appData.filteredStudents.length} คน`;
 
   const select = document.getElementById('studentSelect');
-  select.innerHTML = '<option value="">-- กรุณาเลือกชื่อของคุณ --</option>';
+  select.innerHTML = '<option value="">-- กรุณาเลือกชื่อจริงของคุณ --</option>';
   appData.filteredStudents.forEach((s, idx) => {
     const isDone = appData.submittedNames.includes(`${s.classroom}::${s.fullName}`);
     const opt = document.createElement('option');
     opt.value = idx;
     const roomPrefix = appData.classrooms.length > 1 ? `[${s.classroom}] ` : '';
-    opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${s.fullName}${isDone ? ' (ส่งแล้ว)' : ''}`;
+    const nickText = s.nickname ? ` (${s.nickname})` : '';
+    opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${s.fullName}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
     if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
     select.appendChild(opt);
   });
@@ -197,8 +200,39 @@ function onSelectStudent() {
   document.getElementById('nicknameInput').value = selectedStudent.nickname || '';
 }
 
+function buildPeerChoices() {
+  const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
+  const seenLabels = new Set();
+  appData.peerChoices = [];
+
+  peers.forEach(p => {
+    const oldLabel = getStudentDisplayName(p);
+    // ถ้าเป็นคนที่กำลังทำแบบสอบถาม และกรอกชื่อเล่นแล้ว ให้เปลี่ยนจากชื่อจริงเป็นชื่อเล่นทันที
+    const newLabel = (p.id === selectedStudent.id && userNickname)
+      ? userNickname
+      : getStudentDisplayName(p);
+
+    if (p.id === selectedStudent.id && userNickname) {
+      p.nickname = userNickname;
+      // แทนที่คำตอบเดิมที่เคยกดเลือกชื่อจริงของตัวเองให้กลายเป็นชื่อเล่นแทน
+      if (oldLabel && oldLabel !== newLabel) {
+        answers = answers.map(arr => arr.map(item => (item === oldLabel ? newLabel : item)));
+      }
+    }
+
+    if (!newLabel || seenLabels.has(newLabel)) return;
+    seenLabels.add(newLabel);
+
+    appData.peerChoices.push({
+      studentId: p.id,
+      label: newLabel,
+      searchKey: `${newLabel} ${p.fullName} ${p.no}`.toLowerCase()
+    });
+  });
+}
+
 function startSurvey() {
-  if (!selectedStudent) return showToast('กรุณาเลือกชื่อของคุณก่อน', true);
+  if (!selectedStudent) return showToast('กรุณาเลือกชื่อจริงของคุณก่อน', true);
   userNickname = document.getElementById('nicknameInput').value.trim();
   if (!userNickname) return showToast('กรุณากรอกชื่อเล่นของคุณ', true);
 
@@ -210,23 +244,9 @@ function startSurvey() {
     }
   }
 
-  // สร้างปุ่มตัวเลือกเพื่อนทุกคนในห้อง (ถ้าไม่มีชื่อเล่น จะใช้ชื่อจริงตัดคำนำหน้าแทนให้อัตโนมัติ)
-  const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
-  const seenLabels = new Set();
-  appData.peerChoices = [];
-
-  peers.forEach(p => {
-    const label = (p.id === selectedStudent.id) ? userNickname : getDisplayLabel(p);
-    if (!label || seenLabels.has(label)) return;
-    seenLabels.add(label);
-    appData.peerChoices.push({
-      studentId: p.id,
-      label: label,
-      searchKey: `${label} ${p.fullName} ${p.no}`.toLowerCase()
-    });
-  });
-
+  buildPeerChoices();
   saveDraft();
+
   document.getElementById('respondentLabel').textContent =
     `${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${selectedStudent.fullName} (${userNickname})`;
   document.getElementById('ruleHint').textContent =
@@ -372,8 +392,10 @@ async function submitForm() {
       }
     }
 
-    if (!selectedStudent.nickname && userNickname) {
+    // บันทึกชื่อเล่นลงตาราง students เพื่อเปลี่ยนชื่อจริงเป็นชื่อเล่นแทนในอนาคต
+    if (userNickname) {
       await db.from('students').update({ nickname: userNickname }).eq('id', selectedStudent.id);
+      selectedStudent.nickname = userNickname;
     }
 
     const { error } = await db.from('responses').insert([{
@@ -435,7 +457,7 @@ async function loadMyStats() {
     }
   }
 
-  const targetLabel = getDisplayLabel(st);
+  const targetLabel = getStudentDisplayName(st);
   const { data: respData, error } = await db
     .from('responses')
     .select('answers')
@@ -522,4 +544,4 @@ function copySurveyLink() {
 
 function escapeJs(str) {
   return String(str).replace(/'/g, "\\'");
-                              }
+  }
