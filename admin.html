@@ -63,9 +63,9 @@
       <div class="card-surface rounded-2xl border shadow-sm overflow-hidden no-print">
         <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-xs min-w-0">
-            <span class="font-semibold shrink-0">ห้องเรียน:</span>
+            <span class="font-semibold shrink-0">ชั้นเรียน / ทับ:</span>
             <select id="adminClassroomFilter" onchange="loadDashboard()" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 bg-white dark:bg-slate-800 outline-none max-w-[180px]">
-              <option value="ALL">ทั้งหมดทุกห้อง</option>
+              <option value="ALL">ทั้งหมดทุกชั้น/ทับ</option>
             </select>
           </div>
           <span class="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 font-medium shrink-0">
@@ -187,7 +187,7 @@
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <h4 class="font-bold text-sm">➕ เพิ่มรายชื่อนักเรียนรายคน</h4>
           <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            <input id="addStClass" type="text" value="ห้อง 1" placeholder="ห้องเรียน" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="addStClass" type="text" value="ม.1/1" placeholder="ชั้น/ทับ เช่น ม.1/1" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStNo" type="text" placeholder="เลขที่" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStName" type="text" placeholder="ชื่อ-นามสกุล *" class="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStNick" type="text" placeholder="ชื่อเล่น" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />

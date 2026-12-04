@@ -93,7 +93,7 @@ async function loadDashboard() {
     const classrooms = Array.from(new Set(allStudents.map(s => s.classroom || 'ทั่วไป')));
     const roomFilterEl = document.getElementById('adminClassroomFilter');
     const currentRoom = roomFilterEl.value || 'ALL';
-    roomFilterEl.innerHTML = '<option value="ALL">ทั้งหมดทุกห้อง</option>';
+    roomFilterEl.innerHTML = '<option value="ALL">ทั้งหมดทุกชั้น/ทับ</option>';
     classrooms.forEach(c => {
       const opt = document.createElement('option');
       opt.value = c;

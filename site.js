@@ -115,15 +115,21 @@ function initApp() {
 
   document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
 
-  if (appData.classrooms.length > 1) {
+  if (appData.classrooms.length >= 1) {
     const cSelect = document.getElementById('classroomSelect');
-    cSelect.innerHTML = '<option value="ALL">-- แสดงทุกห้องเรียน --</option>';
+    cSelect.innerHTML = appData.classrooms.length > 1
+      ? '<option value="ALL">-- เลือกทุกชั้น/ทับ --</option>'
+      : '';
     appData.classrooms.forEach(c => {
       const opt = document.createElement('option');
       opt.value = c;
       opt.textContent = c;
       cSelect.appendChild(opt);
     });
+    if (appData.classrooms.length === 1) {
+      selectedClassroom = appData.classrooms[0];
+      cSelect.value = selectedClassroom;
+    }
     document.getElementById('classroomFilterWrap').classList.remove('hidden');
   }
 
@@ -203,11 +209,8 @@ function onSelectStudent() {
 }
 
 function buildPeerChoices() {
-  // ดึงรายชื่อเพื่อนในห้องเดียวกันก่อน ถ้าในห้องนั้นมีคนเดียวให้ดึงจากรายชื่อทั้งหมดในระบบ
-  let peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
-  if (peers.length <= 1 && appData.allStudents.length > 1) {
-    peers = appData.allStudents;
-  }
+  // แยกชั้นแยกทับอย่างชัดเจน: ดึงเฉพาะเพื่อนในชั้นเรียน/ทับเดียวกันกับผู้ตอบ
+  const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
 
   const seenLabels = new Set();
   appData.peerChoices = [];
@@ -257,8 +260,9 @@ function startSurvey() {
   buildPeerChoices();
   saveDraft();
 
+  const roomTag = selectedStudent.classroom ? `[${selectedStudent.classroom}] ` : '';
   document.getElementById('respondentLabel').textContent =
-    `${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${selectedStudent.fullName} (${userNickname})`;
+    `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${selectedStudent.fullName} (${userNickname})`;
   document.getElementById('ruleHint').textContent =
     `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
     (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
