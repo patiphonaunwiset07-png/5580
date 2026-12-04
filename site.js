@@ -18,11 +18,12 @@ let searchKeyword = '';
 let answers = [];
 let myRadarInstance = null;
 
-// ตัดคำนำหน้าออกเมื่อต้องแสดงชื่อจริงแบบสั้น (ถ้ามีชื่อเล่นแล้วจะใช้ชื่อเล่นแทน)
+// ตัดคำนำหน้าและนามสกุลออก เอาแค่ชื่อจริงอย่างเดียว (ถ้ามีชื่อเล่นแล้วจะใช้ชื่อเล่นแทน)
 function getShortRealName(fullName) {
-  return (fullName || '')
+  const withoutPrefix = (fullName || '')
     .replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '')
     .trim();
+  return withoutPrefix.split(/\s+/)[0] || withoutPrefix;
 }
 
 function getStudentDisplayName(student) {
