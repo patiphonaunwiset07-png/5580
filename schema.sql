@@ -24,7 +24,7 @@ alter table public.students drop constraint if exists students_full_name_key;
 do $$
 begin
   alter table public.students add constraint students_classroom_full_name_key unique (classroom, full_name);
-exception when duplicate_object then
+exception when duplicate_object or duplicate_table then
   null;
 end $$;
 
@@ -133,9 +133,27 @@ create policy "Admin all questions" on public.questions for all to authenticated
 create policy "Admin all responses" on public.responses for all to authenticated using (true) with check (true);
 create policy "Admin all settings" on public.survey_settings for all to authenticated using (true) with check (true);
 
+-- เปิด Realtime ให้ครบทุกตาราง (responses, students, questions, survey_settings)
 do $$
 begin
   alter publication supabase_realtime add table public.responses;
-exception when duplicate_object then
-  null;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.students;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.questions;
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.survey_settings;
+exception when duplicate_object then null;
 end $$;

@@ -1,5 +1,5 @@
 const db = window.supabaseClient;
-const DRAFT_KEY = 'who_is_it_pro_draft_v7';
+const DRAFT_KEY = 'who_is_it_pro_draft_v8';
 
 let appData = {
   allStudents: [],
@@ -18,6 +18,8 @@ let userNickname = '';
 let searchKeyword = '';
 let answers = [];
 let myRadarInstance = null;
+let siteRealtimeChannel = null;
+let siteSyncTimer = null;
 
 // แยกคำนำหน้าและชื่อ-สกุลให้สวยงาม
 function getFullDisplayName(student) {
@@ -25,7 +27,6 @@ function getFullDisplayName(student) {
   const p = (student.prefix || '').trim();
   const n = (student.fullName || '').trim();
   if (!p) return n;
-  // ป้องกันซ้ำถ้าใน fullName มีคำนำหน้าติดมาแล้ว
   if (n.startsWith(p)) return n;
   return `${p}${n}`;
 }
@@ -45,73 +46,26 @@ function getStudentDisplayName(student) {
   return getShortRealName(student.fullName) || student.fullName;
 }
 
+function mapStudentRow(s) {
+  return {
+    id: s.id,
+    classroom: (s.classroom || 'ทั่วไป').trim(),
+    no: String(s.no || '').trim(),
+    prefix: String(s.prefix || '').trim(),
+    fullName: String(s.full_name || '').trim(),
+    nickname: String(s.nickname || '').trim(),
+    pin: String(s.pin || '').trim()
+  };
+}
+
 window.onload = async () => {
   const urlParams = new URLSearchParams(window.location.search);
   lockedRoomFromUrl = (urlParams.get('room') || '').trim();
 
   try {
-    const [stRes, qRes, respRes, setRes] = await Promise.all([
-      db.from('students').select('*').order('id', { ascending: true }),
-      db.from('questions').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
-      db.from('responses').select('full_name, classroom'),
-      db.from('survey_settings').select('*').eq('id', 1).single()
-    ]);
-
-    if (stRes.error) throw stRes.error;
-    if (qRes.error) throw qRes.error;
-
-    const settings = setRes.data || {
-      site_title: 'แบบสอบถาม "ใครเอ่ย"',
-      site_subtitle: 'เลือกชื่อเพื่อนตามความรู้สึกจริง',
-      is_open: true,
-      max_select: 3,
-      allow_self_vote: false,
-      allow_duplicate_submit: false,
-      require_student_pin: true,
-      prevent_same_vote_all: true
-    };
-
-    document.getElementById('siteTitle').textContent = settings.site_title;
-    document.getElementById('siteSubtitle').textContent = settings.site_subtitle;
-
-    const allStudents = (stRes.data || []).map(s => ({
-      id: s.id,
-      classroom: (s.classroom || 'ทั่วไป').trim(),
-      no: String(s.no || '').trim(),
-      prefix: String(s.prefix || '').trim(),
-      fullName: String(s.full_name || '').trim(),
-      nickname: String(s.nickname || '').trim(),
-      pin: String(s.pin || '').trim()
-    })).filter(s => s.fullName).sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
-
-    const classrooms = Array.from(new Set(allStudents.map(s => s.classroom)));
-    const questions = (qRes.data || []).map(q => ({
-      id: q.id,
-      title: q.title,
-      badgeTitle: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น'
-    }));
-
-    const submittedNames = (respRes.data || []).map(r => `${(r.classroom || 'ทั่วไป').trim()}::${(r.full_name || '').trim()}`);
-
-    appData = {
-      allStudents,
-      filteredStudents: allStudents,
-      classrooms,
-      questions,
-      peerChoices: [],
-      submittedNames,
-      config: {
-        isOpen: settings.is_open !== false,
-        maxSelect: Number(settings.max_select) || 3,
-        allowSelfVote: Boolean(settings.allow_self_vote),
-        allowDuplicateSubmit: Boolean(settings.allow_duplicate_submit),
-        requireStudentPin: Boolean(settings.require_student_pin),
-        preventSameVoteAll: Boolean(settings.prevent_same_vote_all)
-      }
-    };
-
-    answers = questions.map(() => []);
+    await fetchAllSurveyData(true);
     initApp();
+    subscribeSiteRealtime();
   } catch (err) {
     document.getElementById('loadingBox').innerHTML = `
       <p class="text-rose-600 text-sm font-medium">เชื่อมต่อฐานข้อมูลไม่สำเร็จ</p>
@@ -119,6 +73,204 @@ window.onload = async () => {
     `;
   }
 };
+
+async function fetchAllSurveyData(isInitial = false) {
+  const [stRes, qRes, respRes, setRes] = await Promise.all([
+    db.from('students').select('*').order('id', { ascending: true }),
+    db.from('questions').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
+    db.from('responses').select('full_name, classroom'),
+    db.from('survey_settings').select('*').eq('id', 1).single()
+  ]);
+
+  if (stRes.error) throw stRes.error;
+  if (qRes.error) throw qRes.error;
+
+  const settings = setRes.data || {
+    site_title: 'แบบสอบถาม "ใครเอ่ย"',
+    site_subtitle: 'เลือกชื่อเพื่อนตามความรู้สึกจริง',
+    is_open: true,
+    max_select: 3,
+    allow_self_vote: false,
+    allow_duplicate_submit: false,
+    require_student_pin: true,
+    prevent_same_vote_all: true
+  };
+
+  document.getElementById('siteTitle').textContent = settings.site_title;
+  document.getElementById('siteSubtitle').textContent = settings.site_subtitle;
+
+  const prevStudentsById = new Map(appData.allStudents.map(s => [s.id, s]));
+
+  const allStudents = (stRes.data || [])
+    .map(mapStudentRow)
+    .filter(s => s.fullName)
+    .sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
+
+  // ถ้าเพื่อนคนไหนเพิ่งตั้งชื่อเล่นเข้ามาใหม่ขณะเรากำลังตอบคำถาม ให้แปลงคำตอบที่เคยเลือกชื่อจริงของเพื่อนคนนั้นเป็นชื่อเล่นทันที
+  if (!isInitial && Array.isArray(answers) && answers.length > 0) {
+    allStudents.forEach(newSt => {
+      const oldSt = prevStudentsById.get(newSt.id);
+      if (!oldSt) return;
+      const oldLabel = getStudentDisplayName(oldSt);
+      const newLabel = getStudentDisplayName(newSt);
+      if (oldLabel && newLabel && oldLabel !== newLabel) {
+        const shortReal = getShortRealName(newSt.fullName);
+        const toReplace = new Set([oldLabel, shortReal, newSt.fullName].filter(Boolean));
+        answers = answers.map(arr =>
+          Array.from(new Set(arr.map(item => (toReplace.has(item) ? newLabel : item))))
+        );
+      }
+    });
+  }
+
+  const classrooms = Array.from(new Set(allStudents.map(s => s.classroom)));
+  const questions = (qRes.data || []).map(q => ({
+    id: q.id,
+    title: q.title,
+    badgeTitle: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น'
+  }));
+
+  const submittedNames = (respRes.data || []).map(r => `${(r.classroom || 'ทั่วไป').trim()}::${(r.full_name || '').trim()}`);
+
+  appData = {
+    allStudents,
+    filteredStudents: allStudents,
+    classrooms,
+    questions,
+    peerChoices: appData.peerChoices || [],
+    submittedNames,
+    config: {
+      isOpen: settings.is_open !== false,
+      maxSelect: Number(settings.max_select) || 3,
+      allowSelfVote: Boolean(settings.allow_self_vote),
+      allowDuplicateSubmit: Boolean(settings.allow_duplicate_submit),
+      requireStudentPin: Boolean(settings.require_student_pin),
+      preventSameVoteAll: Boolean(settings.prevent_same_vote_all)
+    }
+  };
+
+  if (isInitial) {
+    answers = questions.map(() => []);
+  } else {
+    // ปรับขนาดอาร์เรย์คำตอบให้ตรงกับจำนวนคำถามล่าสุดโดยไม่ล้างคำตอบเดิม
+    if (answers.length !== questions.length) {
+      answers = questions.map((_, idx) => (Array.isArray(answers[idx]) ? answers[idx] : []));
+    }
+    // ซิงก์ selectedStudent ล่าสุด
+    if (selectedStudent) {
+      const updated = allStudents.find(s => s.id === selectedStudent.id);
+      if (updated) {
+        selectedStudent = updated;
+        if (userNickname && !selectedStudent.nickname) {
+          selectedStudent.nickname = userNickname;
+        }
+      }
+    }
+  }
+}
+
+function subscribeSiteRealtime() {
+  if (siteRealtimeChannel) return;
+  const triggerSync = (table) => {
+    clearTimeout(siteSyncTimer);
+    siteSyncTimer = setTimeout(() => handleRealtimeUpdate(table), 300);
+  };
+
+  siteRealtimeChannel = db
+    .channel('site-full-realtime')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => triggerSync('students'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'responses' }, () => triggerSync('responses'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, () => triggerSync('questions'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_settings' }, () => triggerSync('survey_settings'))
+    .subscribe();
+}
+
+async function handleRealtimeUpdate(sourceTable) {
+  try {
+    const prevSelectedId = selectedStudent ? selectedStudent.id : null;
+    const prevNickInput = document.getElementById('nicknameInput')?.value || '';
+    const onStep1 = !document.getElementById('step1').classList.contains('hidden');
+    const onStep2 = !document.getElementById('step2').classList.contains('hidden');
+    const onStep3 = !document.getElementById('step3').classList.contains('hidden');
+    const onClosed = !document.getElementById('closedBox').classList.contains('hidden');
+
+    await fetchAllSurveyData(false);
+    populateMyStatsStudents(true);
+
+    // 1. ตรวจสอบการเปิด/ปิดระบบแบบเรียลไทม์
+    if (!appData.config.isOpen && !onStep3) {
+      document.getElementById('step1').classList.add('hidden');
+      document.getElementById('step2').classList.add('hidden');
+      document.getElementById('progressContainer').classList.add('hidden');
+      document.getElementById('closedBox').classList.remove('hidden');
+      if (onStep1 || onStep2) showToast('ครูได้ปิดรับคำตอบแบบสอบถามแล้ว', true);
+      return;
+    } else if (appData.config.isOpen && onClosed) {
+      document.getElementById('closedBox').classList.add('hidden');
+      setupClassroomDropdown();
+      renderStudentDropdown(prevSelectedId, prevNickInput);
+      document.getElementById('step1').classList.remove('hidden');
+      showToast('ครูได้เปิดรับคำตอบแบบสอบถามแล้ว!');
+      return;
+    }
+
+    document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
+
+    // 2. อัปเดตหน้า Step 1 (Dropdown + ตัวเลขส่งแล้ว) โดยรักษาค่าที่กำลังเลือกอยู่
+    if (onStep1) {
+      setupClassroomDropdown();
+      renderStudentDropdown(prevSelectedId, prevNickInput);
+    }
+
+    // 3. อัปเดตหน้า Step 2 (ปุ่มชื่อเล่นเพื่อน + คำถาม + กติกา) แบบสดๆ
+    if (onStep2 && selectedStudent) {
+      buildPeerChoices();
+      document.getElementById('ruleHint').textContent =
+        `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+        (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
+      renderQuestions();
+      saveDraft();
+    }
+
+    // 4. ถ้าเปิดหน้าต่าง "ผลของฉัน" ค้างไว้อยู่ ให้รีเฟรชกราฟสดๆ ด้วย
+    const myStatsOpen = !document.getElementById('myStatsModal').classList.contains('hidden');
+    const myStatsVisible = !document.getElementById('myStatsResultBox').classList.contains('hidden');
+    if (myStatsOpen && myStatsVisible && sourceTable === 'responses') {
+      loadMyStats(true);
+    }
+  } catch (e) {
+    // เงียบไว้หากเน็ตหลุดชั่วคราว
+  }
+}
+
+function setupClassroomDropdown() {
+  if (appData.classrooms.length < 1) return;
+  const cSelect = document.getElementById('classroomSelect');
+  cSelect.innerHTML = appData.classrooms.length > 1
+    ? '<option value="ALL">-- เลือกทุกชั้น/ทับ --</option>'
+    : '';
+  appData.classrooms.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c;
+    opt.textContent = c;
+    cSelect.appendChild(opt);
+  });
+
+  if (lockedRoomFromUrl && appData.classrooms.includes(lockedRoomFromUrl)) {
+    selectedClassroom = lockedRoomFromUrl;
+    cSelect.value = lockedRoomFromUrl;
+    cSelect.disabled = true;
+  } else if (appData.classrooms.length === 1) {
+    selectedClassroom = appData.classrooms[0];
+    cSelect.value = selectedClassroom;
+  } else if (selectedClassroom !== 'ALL' && appData.classrooms.includes(selectedClassroom)) {
+    cSelect.value = selectedClassroom;
+  } else {
+    selectedClassroom = 'ALL';
+    cSelect.value = 'ALL';
+  }
+  document.getElementById('classroomFilterWrap').classList.remove('hidden');
+}
 
 function initApp() {
   document.getElementById('loadingBox').classList.add('hidden');
@@ -130,30 +282,7 @@ function initApp() {
   }
 
   document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
-
-  if (appData.classrooms.length >= 1) {
-    const cSelect = document.getElementById('classroomSelect');
-    cSelect.innerHTML = appData.classrooms.length > 1
-      ? '<option value="ALL">-- เลือกทุกชั้น/ทับ --</option>'
-      : '';
-    appData.classrooms.forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c;
-      opt.textContent = c;
-      cSelect.appendChild(opt);
-    });
-
-    if (lockedRoomFromUrl && appData.classrooms.includes(lockedRoomFromUrl)) {
-      selectedClassroom = lockedRoomFromUrl;
-      cSelect.value = lockedRoomFromUrl;
-      cSelect.disabled = true;
-    } else if (appData.classrooms.length === 1) {
-      selectedClassroom = appData.classrooms[0];
-      cSelect.value = selectedClassroom;
-    }
-    document.getElementById('classroomFilterWrap').classList.remove('hidden');
-  }
-
+  setupClassroomDropdown();
   renderStudentDropdown();
   restoreDraft();
   document.getElementById('step1').classList.remove('hidden');
@@ -166,7 +295,7 @@ function onSelectClassroom() {
   renderStudentDropdown();
 }
 
-function renderStudentDropdown() {
+function renderStudentDropdown(preserveStudentId = null, preserveNick = null) {
   appData.filteredStudents = selectedClassroom === 'ALL'
     ? appData.allStudents
     : appData.allStudents.filter(s => s.classroom === selectedClassroom);
@@ -178,6 +307,8 @@ function renderStudentDropdown() {
 
   const select = document.getElementById('studentSelect');
   select.innerHTML = '<option value="">-- กรุณาเลือกชื่อจริงของคุณ --</option>';
+  let restoredIdx = '';
+
   appData.filteredStudents.forEach((s, idx) => {
     const isDone = appData.submittedNames.includes(`${s.classroom}::${s.fullName}`);
     const opt = document.createElement('option');
@@ -187,7 +318,19 @@ function renderStudentDropdown() {
     opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${getFullDisplayName(s)}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
     if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
     select.appendChild(opt);
+
+    if (preserveStudentId !== null && s.id === preserveStudentId && (!isDone || appData.config.allowDuplicateSubmit)) {
+      restoredIdx = String(idx);
+    }
   });
+
+  if (restoredIdx !== '') {
+    select.value = restoredIdx;
+    selectedStudent = appData.filteredStudents[Number(restoredIdx)];
+    if (preserveNick !== null) {
+      document.getElementById('nicknameInput').value = preserveNick;
+    }
+  }
 }
 
 function saveDraft() {
@@ -246,7 +389,7 @@ function buildPeerChoices() {
 
       const candidatesToReplace = new Set([oldDisplay, shortReal, p.fullName].filter(Boolean));
       answers = answers.map(arr =>
-        arr.map(item => (candidatesToReplace.has(item) ? newLabel : item))
+        Array.from(new Set(arr.map(item => (candidatesToReplace.has(item) ? newLabel : item))))
       );
     }
 
@@ -456,8 +599,9 @@ async function submitForm() {
 }
 
 // ================= Student Result Portal (Radar Chart) =================
-function populateMyStatsStudents() {
+function populateMyStatsStudents(preserveSelection = false) {
   const sel = document.getElementById('myStatsStudentSelect');
+  const prevVal = preserveSelection ? sel.value : '';
   sel.innerHTML = '<option value="">-- เลือกชื่อของคุณ --</option>';
   appData.allStudents.forEach((s, idx) => {
     const opt = document.createElement('option');
@@ -465,6 +609,9 @@ function populateMyStatsStudents() {
     opt.textContent = `${appData.classrooms.length > 1 ? '[' + s.classroom + '] ' : ''}${getFullDisplayName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`;
     sel.appendChild(opt);
   });
+  if (preserveSelection && prevVal !== '' && sel.querySelector(`option[value="${prevVal}"]`)) {
+    sel.value = prevVal;
+  }
 }
 
 function openMyStatsModal() {
@@ -476,31 +623,42 @@ function closeMyStatsModal() {
   document.getElementById('myStatsModal').classList.add('hidden');
 }
 
-async function loadMyStats() {
+async function loadMyStats(silent = false) {
   const idx = document.getElementById('myStatsStudentSelect').value;
-  if (idx === '') return showToast('กรุณาเลือกชื่อของคุณก่อน', true);
+  if (idx === '') {
+    if (!silent) showToast('กรุณาเลือกชื่อของคุณก่อน', true);
+    return;
+  }
   const st = appData.allStudents[Number(idx)];
+  if (!st) return;
 
   if (appData.config.requireStudentPin) {
     const pin = document.getElementById('myStatsPinInput').value.trim();
     if (st.pin && pin !== String(st.pin).trim()) {
-      return showToast('รหัส PIN ไม่ถูกต้อง', true);
+      if (!silent) showToast('รหัส PIN ไม่ถูกต้อง', true);
+      return;
     }
   }
 
   const targetLabel = getStudentDisplayName(st);
+  const shortReal = getShortRealName(st.fullName);
+  const matchNames = new Set([targetLabel, shortReal, st.nickname].filter(Boolean));
+
   const { data: respData, error } = await db
     .from('responses')
     .select('answers')
     .eq('classroom', st.classroom);
 
-  if (error) return showToast('โหลดข้อมูลไม่สำเร็จ: ' + error.message, true);
+  if (error) {
+    if (!silent) showToast('โหลดข้อมูลไม่สำเร็จ: ' + error.message, true);
+    return;
+  }
 
   const scores = new Array(appData.questions.length).fill(0);
   (respData || []).forEach(r => {
     const arr = Array.isArray(r.answers) ? r.answers : [];
     arr.forEach((picks, qIdx) => {
-      if (Array.isArray(picks) && picks.includes(targetLabel) && qIdx < scores.length) {
+      if (Array.isArray(picks) && picks.some(p => matchNames.has(p)) && qIdx < scores.length) {
         scores[qIdx] += 1;
       }
     });

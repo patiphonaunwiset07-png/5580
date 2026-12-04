@@ -73,13 +73,22 @@ function showDashboardUI(email) {
   subscribeRealtime();
 }
 
+let adminSyncTimer = null;
+let openRadarNickname = null;
+
 function subscribeRealtime() {
   if (realtimeChannel) return;
+  const triggerAdminSync = () => {
+    clearTimeout(adminSyncTimer);
+    adminSyncTimer = setTimeout(() => loadDashboard(true), 350);
+  };
+
   realtimeChannel = db
-    .channel('responses-pro-realtime')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'responses' }, () => {
-      loadDashboard();
-    })
+    .channel('admin-full-realtime')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'responses' }, triggerAdminSync)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, triggerAdminSync)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, triggerAdminSync)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_settings' }, triggerAdminSync)
     .subscribe();
 }
 
@@ -90,7 +99,7 @@ function switchTab(tab) {
   });
 }
 
-async function loadDashboard() {
+async function loadDashboard(isRealtime = false) {
   try {
     const [stRes, qRes, respRes, setRes] = await Promise.all([
       db.from('students').select('*').order('id', { ascending: true }),
@@ -247,22 +256,34 @@ async function loadDashboard() {
     // ตารางคำตอบรายคน (รองรับค้นหา)
     renderFilteredResponses();
 
-    // ตารางจัดการนักเรียน & คำถาม
-    renderStudentsManageTable(students);
-    renderQuestionsManageList(questions);
+    // ตารางจัดการนักเรียน & คำถาม (ป้องกันการเด้งหลุดโฟกัสขณะครูพิมพ์แก้ไขอยู่)
+    const activeEl = document.activeElement;
+    const isEditingStudents = isRealtime && activeEl && activeEl.closest('#studentsManageBody');
+    const isEditingQuestions = isRealtime && activeEl && activeEl.closest('#questionsManageList');
+    const isEditingSettings = isRealtime && activeEl && activeEl.closest('#tab_settings');
+
+    if (!isEditingStudents) renderFilteredStudents();
+    if (!isEditingQuestions) renderQuestionsManageList(questions);
 
     // กราฟแท่ง Top 10
     renderChart(leaderboard.slice(0, 10));
 
+    // อัปเดตหน้าต่าง Radar รายคนหากเปิดค้างไว้
+    if (isRealtime && openRadarNickname && !document.getElementById('radarModal').classList.contains('hidden')) {
+      openRadarModal(openRadarNickname);
+    }
+
     // ค่าตั้งค่า
-    document.getElementById('set_siteTitle').value = settings.site_title || 'แบบสอบถาม "ใครเอ่ย"';
-    document.getElementById('set_siteSubtitle').value = settings.site_subtitle || '';
-    document.getElementById('set_isOpen').checked = Boolean(settings.is_open);
-    document.getElementById('set_maxSelect').value = settings.max_select || 3;
-    document.getElementById('set_requireStudentPin').checked = Boolean(settings.require_student_pin);
-    document.getElementById('set_preventSameVoteAll').checked = Boolean(settings.prevent_same_vote_all);
-    document.getElementById('set_allowSelfVote').checked = Boolean(settings.allow_self_vote);
-    document.getElementById('set_allowDuplicateSubmit').checked = Boolean(settings.allow_duplicate_submit);
+    if (!isEditingSettings) {
+      document.getElementById('set_siteTitle').value = settings.site_title || 'แบบสอบถาม "ใครเอ่ย"';
+      document.getElementById('set_siteSubtitle').value = settings.site_subtitle || '';
+      document.getElementById('set_isOpen').checked = Boolean(settings.is_open);
+      document.getElementById('set_maxSelect').value = settings.max_select || 3;
+      document.getElementById('set_requireStudentPin').checked = Boolean(settings.require_student_pin);
+      document.getElementById('set_preventSameVoteAll').checked = Boolean(settings.prevent_same_vote_all);
+      document.getElementById('set_allowSelfVote').checked = Boolean(settings.allow_self_vote);
+      document.getElementById('set_allowDuplicateSubmit').checked = Boolean(settings.allow_duplicate_submit);
+    }
   } catch (err) {
     showToast('โหลดข้อมูลไม่สำเร็จ: ' + err.message, true);
   }
@@ -271,6 +292,7 @@ async function loadDashboard() {
 // ================= Radar Chart รายบุคคล =================
 function openRadarModal(nickname) {
   if (!dashboardCache) return;
+  openRadarNickname = nickname;
   const row = dashboardCache.leaderboard.find(r => r.nickname === nickname);
   if (!row) return;
 
@@ -309,6 +331,7 @@ function openRadarModal(nickname) {
 }
 
 function closeRadarModal() {
+  openRadarNickname = null;
   document.getElementById('radarModal').classList.add('hidden');
 }
 
