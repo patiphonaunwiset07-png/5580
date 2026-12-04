@@ -1,5 +1,5 @@
 const db = window.supabaseClient;
-const DRAFT_KEY = 'who_is_it_pro_draft_v3';
+const DRAFT_KEY = 'who_is_it_pro_draft_v4';
 
 let appData = {
   allStudents: [],
@@ -26,6 +26,7 @@ function getShortRealName(fullName) {
 }
 
 function getStudentDisplayName(student) {
+  if (!student) return '';
   const nick = (student.nickname || '').trim();
   if (nick) return nick;
   return getShortRealName(student.fullName) || student.fullName;
@@ -59,12 +60,12 @@ window.onload = async () => {
 
     const allStudents = (stRes.data || []).map(s => ({
       id: s.id,
-      classroom: s.classroom || 'ทั่วไป',
-      no: s.no || '',
-      fullName: s.full_name,
-      nickname: s.nickname || '',
-      pin: s.pin || ''
-    })).sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
+      classroom: (s.classroom || 'ทั่วไป').trim(),
+      no: String(s.no || '').trim(),
+      fullName: String(s.full_name || '').trim(),
+      nickname: String(s.nickname || '').trim(),
+      pin: String(s.pin || '').trim()
+    })).filter(s => s.fullName).sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
 
     const classrooms = Array.from(new Set(allStudents.map(s => s.classroom)));
     const questions = (qRes.data || []).map(q => ({
@@ -73,7 +74,7 @@ window.onload = async () => {
       badgeTitle: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น'
     }));
 
-    const submittedNames = (respRes.data || []).map(r => `${r.classroom}::${r.full_name}`);
+    const submittedNames = (respRes.data || []).map(r => `${(r.classroom || 'ทั่วไป').trim()}::${(r.full_name || '').trim()}`);
 
     appData = {
       allStudents,
@@ -83,12 +84,12 @@ window.onload = async () => {
       peerChoices: [],
       submittedNames,
       config: {
-        isOpen: settings.is_open,
-        maxSelect: settings.max_select,
-        allowSelfVote: settings.allow_self_vote,
-        allowDuplicateSubmit: settings.allow_duplicate_submit,
-        requireStudentPin: settings.require_student_pin,
-        preventSameVoteAll: settings.prevent_same_vote_all
+        isOpen: settings.is_open !== false,
+        maxSelect: Number(settings.max_select) || 3,
+        allowSelfVote: Boolean(settings.allow_self_vote),
+        allowDuplicateSubmit: Boolean(settings.allow_duplicate_submit),
+        requireStudentPin: Boolean(settings.require_student_pin),
+        preventSameVoteAll: Boolean(settings.prevent_same_vote_all)
       }
     };
 
@@ -201,23 +202,31 @@ function onSelectStudent() {
 }
 
 function buildPeerChoices() {
-  const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
+  // ดึงรายชื่อเพื่อนในห้องเดียวกันก่อน ถ้าในห้องนั้นมีคนเดียวให้ดึงจากรายชื่อทั้งหมดในระบบ
+  let peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
+  if (peers.length <= 1 && appData.allStudents.length > 1) {
+    peers = appData.allStudents;
+  }
+
   const seenLabels = new Set();
   appData.peerChoices = [];
 
   peers.forEach(p => {
-    const oldLabel = getStudentDisplayName(p);
-    // ถ้าเป็นคนที่กำลังทำแบบสอบถาม และกรอกชื่อเล่นแล้ว ให้เปลี่ยนจากชื่อจริงเป็นชื่อเล่นทันที
-    const newLabel = (p.id === selectedStudent.id && userNickname)
-      ? userNickname
-      : getStudentDisplayName(p);
+    const oldDisplay = getStudentDisplayName(p);
+    const shortReal = getShortRealName(p.fullName);
 
+    // ถ้าเป็นคนที่กำลังทำแบบสอบถาม และกรอกชื่อเล่นแล้ว ให้เปลี่ยนจากชื่อจริงเป็นชื่อเล่นทันที
+    let newLabel = oldDisplay;
     if (p.id === selectedStudent.id && userNickname) {
+      newLabel = userNickname;
       p.nickname = userNickname;
-      // แทนที่คำตอบเดิมที่เคยกดเลือกชื่อจริงของตัวเองให้กลายเป็นชื่อเล่นแทน
-      if (oldLabel && oldLabel !== newLabel) {
-        answers = answers.map(arr => arr.map(item => (item === oldLabel ? newLabel : item)));
-      }
+      selectedStudent.nickname = userNickname;
+
+      // แทนที่คำตอบเดิมที่เคยเลือกชื่อจริงหรือชื่อเดิมของตัวเอง ให้กลายเป็นชื่อเล่นแทน
+      const candidatesToReplace = new Set([oldDisplay, shortReal, p.fullName].filter(Boolean));
+      answers = answers.map(arr =>
+        arr.map(item => (candidatesToReplace.has(item) ? newLabel : item))
+      );
     }
 
     if (!newLabel || seenLabels.has(newLabel)) return;
@@ -544,4 +553,4 @@ function copySurveyLink() {
 
 function escapeJs(str) {
   return String(str).replace(/'/g, "\\'");
-  }
+}
