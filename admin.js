@@ -434,13 +434,22 @@ function renderStudentsManageTable(students) {
   document.getElementById('studentTotalCount').textContent = students.length;
   document.getElementById('studentsManageBody').innerHTML = students.map(s => `
     <tr>
-      <td class="px-3 py-2">${s.classroom || '-'}</td>
-      <td class="px-3 py-2">${s.no || '-'}</td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateStudentField(${s.id}, 'classroom', this.value)"
+          placeholder="ชั้น/ทับ" class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.no || '')}" onchange="updateStudentField(${s.id}, 'no', this.value)"
+          placeholder="เลขที่" class="w-14 text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
       <td class="px-3 py-2">
         <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateStudentField(${s.id}, 'prefix', this.value)"
           placeholder="คำนำหน้า" class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
       </td>
-      <td class="px-3 py-2 font-medium">${s.full_name}</td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.full_name || '')}" onchange="updateStudentField(${s.id}, 'full_name', this.value)"
+          placeholder="ชื่อ-นามสกุล" class="w-44 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-medium bg-white dark:bg-slate-800" />
+      </td>
       <td class="px-3 py-2">
         <input type="text" value="${escapeHtml(s.nickname || '')}" onchange="updateStudentField(${s.id}, 'nickname', this.value)"
           class="w-24 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs bg-white dark:bg-slate-800" />
@@ -482,9 +491,23 @@ async function addSingleStudent() {
 }
 
 async function updateStudentField(id, field, value) {
-  const { error } = await db.from('students').update({ [field]: value.trim() }).eq('id', id);
-  if (error) return showToast('อัปเดตไม่สำเร็จ: ' + error.message, true);
+  const cleanVal = String(value || '').trim();
+  if (field === 'full_name' && !cleanVal) {
+    showToast('ชื่อ-นามสกุลห้ามเว้นว่าง', true);
+    loadDashboard();
+    return;
+  }
+  const finalVal = (field === 'classroom' && !cleanVal) ? 'ทั่วไป' : cleanVal;
+  const { error } = await db.from('students').update({ [field]: finalVal }).eq('id', id);
+  if (error) {
+    showToast('อัปเดตไม่สำเร็จ: ' + error.message, true);
+    loadDashboard();
+    return;
+  }
   showToast('บันทึกข้อมูลนักเรียนแล้ว');
+  if (field === 'classroom' || field === 'no') {
+    loadDashboard();
+  }
 }
 
 async function deleteStudent(id) {
