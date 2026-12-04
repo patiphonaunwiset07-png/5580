@@ -11,10 +11,6 @@
   select, input[type="text"], input[type="email"], input[type="password"], input[type="number"] {
     font-size: 16px !important;
   }
-
-  header h1 {
-    font-size: 1rem;
-  }
 }
 
 @media (min-width: 768px) and (max-width: 1024px) {

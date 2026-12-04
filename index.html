@@ -18,12 +18,12 @@
 <body class="min-h-screen pb-20">
 
   <header class="bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md sticky top-0 z-30">
-    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-      <div>
-        <h1 id="siteTitle" class="text-lg font-bold leading-tight">แบบสอบถาม "ใครเอ่ย"</h1>
-        <p id="siteSubtitle" class="text-xs text-indigo-100">เลือกชื่อเพื่อนตามความรู้สึกจริง</p>
+    <div class="max-w-2xl mx-auto px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+      <div class="min-w-0">
+        <h1 id="siteTitle" class="text-base sm:text-lg font-bold leading-tight truncate">แบบสอบถาม "ใครเอ่ย"</h1>
+        <p id="siteSubtitle" class="text-xs text-indigo-100 truncate">เลือกชื่อเพื่อนตามความรู้สึกจริง</p>
       </div>
-      <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex flex-wrap items-center gap-1.5">
         <button onclick="openMyStatsModal()" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-full backdrop-blur-sm transition" title="ดูผลคะแนนของฉัน">
           🏅 ผลของฉัน
         </button>
