@@ -1,0 +1,50 @@
+body {
+  font-family: 'Prompt', sans-serif;
+  background: #F1F5F9;
+  color: #1E293B;
+}
+
+.chip {
+  transition: all 0.15s ease;
+  user-select: none;
+  cursor: pointer;
+}
+
+.chip-active {
+  background: #4F46E5 !important;
+  color: #FFFFFF !important;
+  border-color: #4F46E5 !important;
+  transform: scale(1.03);
+}
+
+.chip-none-active {
+  background: #475569 !important;
+  color: #FFFFFF !important;
+  border-color: #475569 !important;
+}
+
+.chip-disabled {
+  opacity: 0.4;
+  cursor: not-allowed !important;
+  text-decoration: line-through;
+}
+
+.tab-active {
+  border-bottom: 2px solid #4F46E5;
+  color: #4F46E5 !important;
+  font-weight: 600;
+}
+
+.toast-box {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1E293B;
+  color: #FFFFFF;
+  font-size: 0.75rem;
+  padding: 10px 18px;
+  border-radius: 9999px;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+  z-index: 60;
+}
