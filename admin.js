@@ -113,6 +113,7 @@ async function loadDashboard(isRealtime = false) {
     const activeQuestions = questions.filter(q => q.is_active);
     const allResponses = respRes.data || [];
     const settings = setRes.data || {};
+    const useNickname = settings.use_nickname !== false;
 
     // อัปเดตตัวเลือกห้องเรียน
     const classrooms = Array.from(new Set(allStudents.map(s => s.classroom || 'ทั่วไป')));
@@ -142,11 +143,14 @@ async function loadDashboard(isRealtime = false) {
       if (!counts[nick]) counts[nick] = new Array(activeQuestions.length).fill(0);
     };
     students.forEach(s => {
-      const n = (s.nickname || '').trim();
-      if (n) {
-        initNick(n);
-        nickToStudent[n] = s;
+      const shortFirst = String(s.full_name || '').replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '').trim().split(/\s+/)[0];
+      const displayKey = useNickname ? ((s.nickname || '').trim() || shortFirst) : shortFirst;
+      if (displayKey) {
+        initNick(displayKey);
+        nickToStudent[displayKey] = s;
       }
+      if (shortFirst && !nickToStudent[shortFirst]) nickToStudent[shortFirst] = s;
+      if ((s.nickname || '').trim() && !nickToStudent[s.nickname.trim()]) nickToStudent[s.nickname.trim()] = s;
     });
 
     responses.forEach(r => {
@@ -278,6 +282,8 @@ async function loadDashboard(isRealtime = false) {
       document.getElementById('set_siteTitle').value = settings.site_title || 'แบบสอบถาม "ใครเอ่ย"';
       document.getElementById('set_siteSubtitle').value = settings.site_subtitle || '';
       document.getElementById('set_isOpen').checked = Boolean(settings.is_open);
+      const useNickEl = document.getElementById('set_useNickname');
+      if (useNickEl) useNickEl.checked = settings.use_nickname !== false;
       document.getElementById('set_maxSelect').value = settings.max_select || 3;
       document.getElementById('set_requireStudentPin').checked = Boolean(settings.require_student_pin);
       document.getElementById('set_preventSameVoteAll').checked = Boolean(settings.prevent_same_vote_all);
@@ -914,6 +920,7 @@ async function saveAdminSettings() {
       site_title: document.getElementById('set_siteTitle').value.trim() || 'แบบสอบถาม "ใครเอ่ย"',
       site_subtitle: document.getElementById('set_siteSubtitle').value.trim(),
       is_open: document.getElementById('set_isOpen').checked,
+      use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
       require_student_pin: document.getElementById('set_requireStudentPin').checked,
       prevent_same_vote_all: document.getElementById('set_preventSameVoteAll').checked,

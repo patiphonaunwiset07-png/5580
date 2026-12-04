@@ -66,7 +66,7 @@
         <h2 class="text-base font-semibold">ข้อมูลผู้ตอบแบบสอบถาม</h2>
         <span id="liveStatusBadge" class="text-[11px] bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-medium"></span>
       </div>
-      <p class="text-xs text-slate-500 dark:text-slate-400 mb-5">เลือกชื่อของคุณจากรายการ กรอกชื่อเล่น และรหัส PIN ประจำตัว</p>
+      <p id="step1Hint" class="text-xs text-slate-500 dark:text-slate-400 mb-5">เลือกชื่อของคุณจากรายการ กรอกชื่อเล่น และรหัส PIN ประจำตัว</p>
 
       <div class="space-y-4">
         <div id="classroomFilterWrap" class="hidden">
@@ -84,13 +84,13 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
+          <div id="nicknameInputWrap">
             <label class="block text-sm font-medium mb-1.5">ชื่อเล่นของคุณ <span class="text-rose-500">*</span></label>
-            <input id="nicknameInput" type="text" placeholder="เช่น ปาย, หมิว, แก้ว" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
+            <input id="nicknameInput" type="text" autocomplete="off" name="student_nickname_field" placeholder="เช่น ปาย, หมิว, แก้ว" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
           </div>
           <div id="studentPinWrap">
             <label class="block text-sm font-medium mb-1.5">รหัส PIN ยืนยันตัวตน <span class="text-rose-500">*</span></label>
-            <input id="studentPinInput" type="password" inputmode="numeric" placeholder="กรอกรหัส 4 หลัก" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
+            <input id="studentPinInput" type="password" autocomplete="new-password" inputmode="numeric" placeholder="กรอกรหัส 4 หลัก" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
           </div>
         </div>
 

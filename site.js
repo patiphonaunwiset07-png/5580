@@ -41,9 +41,36 @@ function getShortRealName(fullName) {
 
 function getStudentDisplayName(student) {
   if (!student) return '';
+  if (appData.config && appData.config.useNickname === false) {
+    return getShortRealName(student.fullName) || student.fullName;
+  }
   const nick = (student.nickname || '').trim();
   if (nick) return nick;
   return getShortRealName(student.fullName) || student.fullName;
+}
+
+function applyNicknameModeUI() {
+  const useNick = appData.config.useNickname !== false;
+  const nickWrap = document.getElementById('nicknameInputWrap');
+  if (nickWrap) nickWrap.classList.toggle('hidden', !useNick);
+
+  const searchEl = document.getElementById('searchNickInput');
+  if (searchEl) {
+    searchEl.placeholder = useNick ? 'พิมพ์ค้นหาชื่อเล่นเพื่อน...' : 'พิมพ์ค้นหาชื่อเพื่อน...';
+  }
+
+  const hintEl = document.getElementById('step1Hint');
+  if (hintEl) {
+    if (useNick && appData.config.requireStudentPin) {
+      hintEl.textContent = 'เลือกชื่อของคุณจากรายการ กรอกชื่อเล่น และรหัส PIN ประจำตัว';
+    } else if (useNick) {
+      hintEl.textContent = 'เลือกชื่อของคุณจากรายการ และกรอกชื่อเล่นของคุณ';
+    } else if (appData.config.requireStudentPin) {
+      hintEl.textContent = 'เลือกชื่อของคุณจากรายการ และกรอกรหัส PIN ประจำตัว';
+    } else {
+      hintEl.textContent = 'เลือกชื่อของคุณจากรายการ แล้วกดเริ่มตอบแบบสอบถาม';
+    }
+  }
 }
 
 function mapStudentRow(s) {
@@ -145,7 +172,8 @@ async function fetchAllSurveyData(isInitial = false) {
       allowSelfVote: Boolean(settings.allow_self_vote),
       allowDuplicateSubmit: Boolean(settings.allow_duplicate_submit),
       requireStudentPin: Boolean(settings.require_student_pin),
-      preventSameVoteAll: Boolean(settings.prevent_same_vote_all)
+      preventSameVoteAll: Boolean(settings.prevent_same_vote_all),
+      useNickname: settings.use_nickname !== false
     }
   };
 
@@ -215,6 +243,7 @@ async function handleRealtimeUpdate(sourceTable) {
     }
 
     document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
+    applyNicknameModeUI();
 
     // 2. อัปเดตหน้า Step 1 (Dropdown + ตัวเลขส่งแล้ว) โดยรักษาค่าที่กำลังเลือกอยู่
     if (onStep1) {
@@ -282,6 +311,7 @@ function initApp() {
   }
 
   document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
+  applyNicknameModeUI();
   setupClassroomDropdown();
   renderStudentDropdown();
   restoreDraft();
@@ -314,7 +344,7 @@ function renderStudentDropdown(preserveStudentId = null, preserveNick = null) {
     const opt = document.createElement('option');
     opt.value = idx;
     const roomPrefix = (appData.classrooms.length > 1 && selectedClassroom === 'ALL') ? `[${s.classroom}] ` : '';
-    const nickText = s.nickname ? ` (${s.nickname})` : '';
+    const nickText = (appData.config.useNickname !== false && s.nickname) ? ` (${s.nickname})` : '';
     opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${getFullDisplayName(s)}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
     if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
     select.appendChild(opt);
@@ -382,7 +412,7 @@ function buildPeerChoices() {
     const shortReal = getShortRealName(p.fullName);
 
     let newLabel = oldDisplay;
-    if (p.id === selectedStudent.id && userNickname) {
+    if (appData.config.useNickname !== false && p.id === selectedStudent.id && userNickname) {
       newLabel = userNickname;
       p.nickname = userNickname;
       selectedStudent.nickname = userNickname;
@@ -406,8 +436,9 @@ function buildPeerChoices() {
 
 function startSurvey() {
   if (!selectedStudent) return showToast('กรุณาเลือกชื่อจริงของคุณก่อน', true);
-  userNickname = document.getElementById('nicknameInput').value.trim();
-  if (!userNickname) return showToast('กรุณากรอกชื่อเล่นของคุณ', true);
+  const useNick = appData.config.useNickname !== false;
+  userNickname = useNick ? document.getElementById('nicknameInput').value.trim() : '';
+  if (useNick && !userNickname) return showToast('กรุณากรอกชื่อเล่นของคุณ', true);
 
   if (appData.config.requireStudentPin) {
     const inputPin = document.getElementById('studentPinInput').value.trim();
@@ -421,8 +452,9 @@ function startSurvey() {
   saveDraft();
 
   const roomTag = selectedStudent.classroom ? `[${selectedStudent.classroom}] ` : '';
+  const nickSuffix = (useNick && userNickname) ? ` (${userNickname})` : '';
   document.getElementById('respondentLabel').textContent =
-    `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${getFullDisplayName(selectedStudent)} (${userNickname})`;
+    `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${getFullDisplayName(selectedStudent)}${nickSuffix}`;
   document.getElementById('ruleHint').textContent =
     `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
     (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
@@ -468,7 +500,7 @@ function renderQuestions() {
 
     let chipsHtml = '';
     filteredPeers.forEach(peer => {
-      const isSelf = !appData.config.allowSelfVote && (peer.studentId === selectedStudent.id || peer.label === userNickname);
+      const isSelf = !appData.config.allowSelfVote && (peer.studentId === selectedStudent.id || (userNickname && peer.label === userNickname));
       const isSelected = answers[qIdx].includes(peer.label);
       const cls = isSelf ? 'chip-disabled bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
         : isSelected ? 'chip-active' : 'bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
@@ -566,7 +598,7 @@ async function submitForm() {
       }
     }
 
-    if (userNickname) {
+    if (appData.config.useNickname !== false && userNickname) {
       await db.from('students').update({ nickname: userNickname }).eq('id', selectedStudent.id);
       selectedStudent.nickname = userNickname;
     }
