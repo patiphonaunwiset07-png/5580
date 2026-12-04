@@ -335,19 +335,36 @@ function renderStudentDropdown(preserveStudentId = null, preserveNick = null) {
   ).length;
   document.getElementById('liveStatusBadge').textContent = `ส่งแล้ว ${doneCount}/${appData.filteredStudents.length} คน`;
 
+  // เรียงตามชั้น/ทับ แล้วตามเลขที่ เพื่อให้เส้นแบ่งกลุ่มชัดเจน
+  appData.filteredStudents = [...appData.filteredStudents].sort((a, b) => {
+    if (a.classroom !== b.classroom) return a.classroom.localeCompare(b.classroom, 'th');
+    return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
+  });
+
   const select = document.getElementById('studentSelect');
   select.innerHTML = '<option value="">-- กรุณาเลือกชื่อจริงของคุณ --</option>';
   let restoredIdx = '';
 
+  const useGroups = appData.classrooms.length > 1 && selectedClassroom === 'ALL';
+  let currentGroupEl = select;
+  let lastGroupRoom = null;
+
   appData.filteredStudents.forEach((s, idx) => {
+    if (useGroups && s.classroom !== lastGroupRoom) {
+      lastGroupRoom = s.classroom;
+      const grp = document.createElement('optgroup');
+      grp.label = `━━ 🏫 ชั้น/ทับ: ${s.classroom} ━━`;
+      select.appendChild(grp);
+      currentGroupEl = grp;
+    }
+
     const isDone = appData.submittedNames.includes(`${s.classroom}::${s.fullName}`);
     const opt = document.createElement('option');
     opt.value = idx;
-    const roomPrefix = (appData.classrooms.length > 1 && selectedClassroom === 'ALL') ? `[${s.classroom}] ` : '';
     const nickText = (appData.config.useNickname !== false && s.nickname) ? ` (${s.nickname})` : '';
-    opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${getFullDisplayName(s)}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
+    opt.textContent = `${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${getFullDisplayName(s)}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
     if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
-    select.appendChild(opt);
+    currentGroupEl.appendChild(opt);
 
     if (preserveStudentId !== null && s.id === preserveStudentId && (!isDone || appData.config.allowDuplicateSubmit)) {
       restoredIdx = String(idx);

@@ -196,7 +196,8 @@ async function loadDashboard(isRealtime = false) {
       };
     });
 
-    dashboardCache = { allStudents, students, questions, activeQuestions, responses, leaderboard, topByQuestion };
+    dashboardCache = { allStudents, allResponses, students, questions, activeQuestions, responses, leaderboard, topByQuestion, selectedRoom };
+    renderRoomPills();
 
     // อัปเดตตัวเลือกห้องในแท็บ QR Code
     const qrRoomEl = document.getElementById('qrRoomSelect');
@@ -226,8 +227,18 @@ async function loadDashboard(isRealtime = false) {
 
     if (notSubmitted.length > 0) {
       document.getElementById('pendingBox').classList.remove('hidden');
-      document.getElementById('pendingList').textContent =
-        notSubmitted.map(s => `${s.no ? s.no + '.' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`).join(', ');
+      if (selectedRoom === 'ALL' && classrooms.length > 1) {
+        const groupedHtml = classrooms.map(c => {
+          const roomPending = notSubmitted.filter(s => (s.classroom || 'ทั่วไป') === c);
+          if (roomPending.length === 0) return '';
+          const namesStr = roomPending.map(s => `${s.no ? s.no + '.' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`).join(', ');
+          return `<div class="mt-1"><span class="font-bold">[${escapeHtml(c)} - เหลือ ${roomPending.length} คน]:</span> ${escapeHtml(namesStr)}</div>`;
+        }).filter(Boolean).join('');
+        document.getElementById('pendingList').innerHTML = groupedHtml;
+      } else {
+        document.getElementById('pendingList').textContent =
+          notSubmitted.map(s => `${s.no ? s.no + '.' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`).join(', ');
+      }
     } else {
       document.getElementById('pendingBox').classList.add('hidden');
     }
@@ -240,11 +251,15 @@ async function loadDashboard(isRealtime = false) {
       </div>
     `).join('');
 
-    // ตารางรวม + ปุ่มดูกราฟรายคน
-    document.getElementById('leaderboardBody').innerHTML = leaderboard.map((row, i) => `
+    // ตารางรวม + ปุ่มดูกราฟรายคน (แสดงป้ายชั้น/ทับกำกับเมื่อดูรวมหลายห้อง)
+    document.getElementById('leaderboardBody').innerHTML = leaderboard.map((row, i) => {
+      const roomBadge = (selectedRoom === 'ALL' && classrooms.length > 1 && row.student?.classroom)
+        ? ` <span class="ml-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getRoomBadgeColor(row.student.classroom)}">${escapeHtml(row.student.classroom)}</span>`
+        : '';
+      return `
       <tr>
         <td class="px-3 py-2 text-slate-500">${i + 1}</td>
-        <td class="px-3 py-2 font-medium">${row.nickname}</td>
+        <td class="px-3 py-2 font-medium">${escapeHtml(row.nickname)}${roomBadge}</td>
         <td class="px-3 py-2 text-right font-bold text-indigo-600 dark:text-indigo-400">${row.total}</td>
         <td class="px-3 py-2 text-right">
           <button onclick="openRadarModal('${escapeJs(row.nickname)}')" class="text-xs bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 px-2.5 py-1 rounded-lg hover:opacity-80">
@@ -252,7 +267,8 @@ async function loadDashboard(isRealtime = false) {
           </button>
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     // เกียรติบัตรดีเด่น
     renderCertificatesTab(topByQuestion);
@@ -389,27 +405,54 @@ function closeCertModal() {
 function renderFilteredResponses() {
   if (!dashboardCache) return;
   const kw = (document.getElementById('respSearchInput')?.value || '').trim().toLowerCase();
-  const list = kw
+  const rawList = kw
     ? dashboardCache.responses.filter(r =>
         `${r.classroom || ''} ${r.no || ''} ${r.prefix || ''} ${r.full_name || ''} ${r.nickname || ''}`.toLowerCase().includes(kw)
       )
     : dashboardCache.responses;
+
+  const list = [...rawList].sort((a, b) => {
+    const rA = a.classroom || 'ทั่วไป';
+    const rB = b.classroom || 'ทั่วไป';
+    if (rA !== rB) return rA.localeCompare(rB, 'th');
+    return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
+  });
+
   document.getElementById('respTotalCount').textContent = list.length;
-  document.getElementById('responsesTableBody').innerHTML = list.map(r => {
+
+  let lastRoom = null;
+  const rowsHtml = [];
+  list.forEach(r => {
+    const room = r.classroom || 'ทั่วไป';
+    if (room !== lastRoom) {
+      lastRoom = room;
+      const badgeCls = getRoomBadgeColor(room);
+      rowsHtml.push(`
+        <tr class="bg-slate-100/95 dark:bg-slate-800/95 border-y-2 border-indigo-200 dark:border-indigo-900">
+          <td colspan="6" class="px-3 py-1.5">
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}">
+              🏫 ชั้น/ทับ: ${escapeHtml(room)}
+            </span>
+          </td>
+        </tr>
+      `);
+    }
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
-    return `
+    rowsHtml.push(`
       <tr>
         <td class="px-3 py-2 text-slate-500">${dt}</td>
-        <td class="px-3 py-2">${r.classroom || '-'}</td>
+        <td class="px-3 py-2"><span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${getRoomBadgeColor(room)}">${escapeHtml(room)}</span></td>
         <td class="px-3 py-2">${r.no || '-'}</td>
         <td class="px-3 py-2 font-medium">${formatFullName(r)}</td>
-        <td class="px-3 py-2 text-indigo-600 dark:text-indigo-400 font-medium">${r.nickname}</td>
+        <td class="px-3 py-2 text-indigo-600 dark:text-indigo-400 font-medium">${r.nickname || '-'}</td>
         <td class="px-3 py-2 text-right">
           <button onclick="deleteSingleResponse(${r.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
         </td>
       </tr>
-    `;
-  }).join('');
+    `);
+  });
+
+  document.getElementById('responsesTableBody').innerHTML = rowsHtml.join('');
 }
 
 function renderFilteredStudents() {
@@ -438,40 +481,141 @@ function copyPendingForLine() {
 
 let currentDisplayedStudents = [];
 
+function getRoomBadgeColor(roomName) {
+  const palette = [
+    'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-950 dark:text-indigo-300 dark:border-indigo-800',
+    'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
+    'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800',
+    'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950 dark:text-rose-300 dark:border-rose-800',
+    'bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-800',
+    'bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950 dark:text-purple-300 dark:border-purple-800'
+  ];
+  let hash = 0;
+  const str = String(roomName || '');
+  for (let i = 0; i < str.length; i++) hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  return palette[hash % palette.length];
+}
+
+function selectRoomFromPill(room) {
+  const roomFilterEl = document.getElementById('adminClassroomFilter');
+  if (roomFilterEl) {
+    roomFilterEl.value = room;
+    loadDashboard();
+  }
+}
+
+function renderRoomPills() {
+  if (!dashboardCache) return;
+  const allSt = dashboardCache.allStudents || [];
+  const allResp = dashboardCache.allResponses || [];
+  const selectedRoom = dashboardCache.selectedRoom || 'ALL';
+  const rooms = Array.from(new Set(allSt.map(s => s.classroom || 'ทั่วไป')));
+
+  const stWrap = document.getElementById('studentRoomPillsWrap');
+  if (stWrap) {
+    if (rooms.length <= 1) {
+      stWrap.innerHTML = '';
+    } else {
+      const allActive = selectedRoom === 'ALL';
+      let html = `<button type="button" onclick="selectRoomFromPill('ALL')" class="text-xs px-3 py-1 rounded-full border font-medium transition ${allActive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-indigo-50'}">ทั้งหมด (${allSt.length})</button>`;
+      rooms.forEach(r => {
+        const cnt = allSt.filter(s => (s.classroom || 'ทั่วไป') === r).length;
+        const active = selectedRoom === r;
+        html += `<button type="button" onclick="selectRoomFromPill('${escapeJs(r)}')" class="text-xs px-3 py-1 rounded-full border font-medium transition ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-indigo-50'}">🏫 ${escapeHtml(r)} (${cnt})</button>`;
+      });
+      stWrap.innerHTML = html;
+    }
+  }
+
+  const respWrap = document.getElementById('respRoomPillsWrap');
+  if (respWrap) {
+    if (rooms.length <= 1) {
+      respWrap.innerHTML = '';
+    } else {
+      const allActive = selectedRoom === 'ALL';
+      let html = `<button type="button" onclick="selectRoomFromPill('ALL')" class="text-xs px-3 py-1 rounded-full border font-medium transition ${allActive ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-indigo-50'}">ทั้งหมด (${allResp.length})</button>`;
+      rooms.forEach(r => {
+        const cnt = allResp.filter(x => (x.classroom || 'ทั่วไป') === r).length;
+        const active = selectedRoom === r;
+        html += `<button type="button" onclick="selectRoomFromPill('${escapeJs(r)}')" class="text-xs px-3 py-1 rounded-full border font-medium transition ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-indigo-50'}">🏫 ${escapeHtml(r)} (${cnt})</button>`;
+      });
+      respWrap.innerHTML = html;
+    }
+  }
+}
+
 function renderStudentsManageTable(students) {
-  currentDisplayedStudents = students || [];
-  document.getElementById('studentTotalCount').textContent = currentDisplayedStudents.length;
-  document.getElementById('studentsManageBody').innerHTML = students.map(s => `
-    <tr>
-      <td class="px-3 py-2">
-        <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateStudentField(${s.id}, 'classroom', this.value)"
-          placeholder="ชั้น/ทับ" class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
-      </td>
-      <td class="px-3 py-2">
-        <input type="text" value="${escapeHtml(s.no || '')}" onchange="updateStudentField(${s.id}, 'no', this.value)"
-          placeholder="เลขที่" class="w-14 text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
-      </td>
-      <td class="px-3 py-2">
-        <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateStudentField(${s.id}, 'prefix', this.value)"
-          placeholder="คำนำหน้า" class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
-      </td>
-      <td class="px-3 py-2">
-        <input type="text" value="${escapeHtml(s.full_name || '')}" onchange="updateStudentField(${s.id}, 'full_name', this.value)"
-          placeholder="ชื่อ-นามสกุล" class="w-44 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-medium bg-white dark:bg-slate-800" />
-      </td>
-      <td class="px-3 py-2">
-        <input type="text" value="${escapeHtml(s.nickname || '')}" onchange="updateStudentField(${s.id}, 'nickname', this.value)"
-          class="w-24 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs bg-white dark:bg-slate-800" />
-      </td>
-      <td class="px-3 py-2">
-        <input type="text" value="${escapeHtml(s.pin || '')}" onchange="updateStudentField(${s.id}, 'pin', this.value)"
-          class="w-20 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-800" />
-      </td>
-      <td class="px-3 py-2 text-right">
-        <button onclick="deleteStudent(${s.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
-      </td>
-    </tr>
-  `).join('');
+  const sorted = [...(students || [])].sort((a, b) => {
+    const rA = a.classroom || 'ทั่วไป';
+    const rB = b.classroom || 'ทั่วไป';
+    if (rA !== rB) return rA.localeCompare(rB, 'th');
+    return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
+  });
+  currentDisplayedStudents = sorted;
+  document.getElementById('studentTotalCount').textContent = sorted.length;
+
+  const roomCounts = {};
+  sorted.forEach(s => {
+    const r = s.classroom || 'ทั่วไป';
+    roomCounts[r] = (roomCounts[r] || 0) + 1;
+  });
+
+  let lastRoom = null;
+  const rowsHtml = [];
+
+  sorted.forEach(s => {
+    const room = s.classroom || 'ทั่วไป';
+    if (room !== lastRoom) {
+      lastRoom = room;
+      const badgeCls = getRoomBadgeColor(room);
+      rowsHtml.push(`
+        <tr class="bg-slate-100/95 dark:bg-slate-800/95 border-y-2 border-indigo-200 dark:border-indigo-900">
+          <td colspan="7" class="px-3 py-2">
+            <div class="flex items-center justify-between">
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}">
+                🏫 ชั้น/ทับ: ${escapeHtml(room)}
+              </span>
+              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">จำนวน ${roomCounts[room]} คน</span>
+            </div>
+          </td>
+        </tr>
+      `);
+    }
+
+    rowsHtml.push(`
+      <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateStudentField(${s.id}, 'classroom', this.value)"
+            placeholder="ชั้น/ทับ" class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.no || '')}" onchange="updateStudentField(${s.id}, 'no', this.value)"
+            placeholder="เลขที่" class="w-14 text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateStudentField(${s.id}, 'prefix', this.value)"
+            placeholder="คำนำหน้า" class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.full_name || '')}" onchange="updateStudentField(${s.id}, 'full_name', this.value)"
+            placeholder="ชื่อ-นามสกุล" class="w-44 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-medium bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.nickname || '')}" onchange="updateStudentField(${s.id}, 'nickname', this.value)"
+            class="w-24 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.pin || '')}" onchange="updateStudentField(${s.id}, 'pin', this.value)"
+            class="w-20 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-mono bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2 text-right">
+          <button onclick="deleteStudent(${s.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
+        </td>
+      </tr>
+    `);
+  });
+
+  document.getElementById('studentsManageBody').innerHTML = rowsHtml.join('');
 }
 
 
