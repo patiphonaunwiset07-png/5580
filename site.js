@@ -1,12 +1,12 @@
 const db = window.supabaseClient;
-const DRAFT_KEY = 'who_is_it_pro_draft_v1';
+const DRAFT_KEY = 'who_is_it_pro_draft_v2';
 
 let appData = {
   allStudents: [],
   filteredStudents: [],
   classrooms: [],
   questions: [],
-  nicknames: [],
+  peerChoices: [], // เก็บ { label: 'ชื่อที่โชว์บนปุ่ม', searchKey: 'คำค้นหา' }
   submittedNames: [],
   config: {}
 };
@@ -17,6 +17,17 @@ let userNickname = '';
 let searchKeyword = '';
 let answers = [];
 let myRadarInstance = null;
+
+// ฟังก์ชันช่วยหาชื่อที่ใช้แสดงบนปุ่ม (ถ้ามีชื่อเล่นใช้ชื่อเล่น ถ้าไม่มีใช้ชื่อจริงตัดคำนำหน้า)
+function getDisplayLabel(student) {
+  const nick = (student.nickname || '').trim();
+  if (nick) return nick;
+  const cleanFirst = (student.fullName || '')
+    .replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '')
+    .trim()
+    .split(/\s+/)[0];
+  return cleanFirst || student.fullName;
+}
 
 window.onload = async () => {
   try {
@@ -67,7 +78,7 @@ window.onload = async () => {
       filteredStudents: allStudents,
       classrooms,
       questions,
-      nicknames: [],
+      peerChoices: [],
       submittedNames,
       config: {
         isOpen: settings.is_open,
@@ -199,11 +210,21 @@ function startSurvey() {
     }
   }
 
-  // สร้างรายชื่อเล่นเพื่อนในห้องเดียวกันสำหรับให้กดเลือกโหวต
+  // สร้างปุ่มตัวเลือกเพื่อนทุกคนในห้อง (ถ้าไม่มีชื่อเล่น จะใช้ชื่อจริงตัดคำนำหน้าแทนให้อัตโนมัติ)
   const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
-  const nickSet = new Set();
-  peers.forEach(p => { if (p.nickname) nickSet.add(p.nickname); });
-  appData.nicknames = Array.from(nickSet);
+  const seenLabels = new Set();
+  appData.peerChoices = [];
+
+  peers.forEach(p => {
+    const label = (p.id === selectedStudent.id) ? userNickname : getDisplayLabel(p);
+    if (!label || seenLabels.has(label)) return;
+    seenLabels.add(label);
+    appData.peerChoices.push({
+      studentId: p.id,
+      label: label,
+      searchKey: `${label} ${p.fullName} ${p.no}`.toLowerCase()
+    });
+  });
 
   saveDraft();
   document.getElementById('respondentLabel').textContent =
@@ -242,9 +263,9 @@ function renderQuestions() {
   const container = document.getElementById('questionsList');
   container.innerHTML = '';
 
-  const filteredNicks = searchKeyword
-    ? appData.nicknames.filter(n => n.toLowerCase().includes(searchKeyword))
-    : appData.nicknames;
+  const filteredPeers = searchKeyword
+    ? appData.peerChoices.filter(p => p.searchKey.includes(searchKeyword))
+    : appData.peerChoices;
 
   appData.questions.forEach((qObj, qIdx) => {
     const card = document.createElement('div');
@@ -252,13 +273,13 @@ function renderQuestions() {
     card.className = 'card-surface rounded-2xl shadow-sm p-4 border transition';
 
     let chipsHtml = '';
-    filteredNicks.forEach(nick => {
-      const isSelf = !appData.config.allowSelfVote && nick === userNickname;
-      const isSelected = answers[qIdx].includes(nick);
+    filteredPeers.forEach(peer => {
+      const isSelf = !appData.config.allowSelfVote && (peer.studentId === selectedStudent.id || peer.label === userNickname);
+      const isSelected = answers[qIdx].includes(peer.label);
       const cls = isSelf ? 'chip-disabled bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
         : isSelected ? 'chip-active' : 'bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
-      chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(nick)}')"`}
-        class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${nick}</button>`;
+      chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(peer.label)}')"`}
+        class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${peer.label}</button>`;
     });
 
     const noneActive = answers[qIdx].includes('ไม่มี');
@@ -284,16 +305,16 @@ function renderQuestions() {
   updateProgress();
 }
 
-function togglePick(qIdx, nick) {
+function togglePick(qIdx, label) {
   let arr = answers[qIdx].filter(x => x !== 'ไม่มี');
-  if (arr.includes(nick)) {
-    arr = arr.filter(x => x !== nick);
+  if (arr.includes(label)) {
+    arr = arr.filter(x => x !== label);
   } else {
     if (arr.length >= appData.config.maxSelect) {
       showToast(`ข้อนี้เลือกได้สูงสุด ${appData.config.maxSelect} คน`, true);
       return;
     }
-    arr.push(nick);
+    arr.push(label);
   }
   answers[qIdx] = arr;
   saveDraft();
@@ -322,7 +343,6 @@ async function submitForm() {
     return;
   }
 
-  // Anti-spam: ตรวจสอบว่ากดเลือกชื่อชุดเดิมซ้ำทุกข้อหรือไม่
   if (appData.config.preventSameVoteAll && answers.length >= 5) {
     const signatures = answers.map(a => [...a].sort().join(','));
     const allIdentical = signatures.every(sig => sig === signatures[0] && sig !== 'ไม่มี');
@@ -415,10 +435,7 @@ async function loadMyStats() {
     }
   }
 
-  if (!st.nickname) {
-    return showToast('ยังไม่มีข้อมูลชื่อเล่นของคุณในระบบ', true);
-  }
-
+  const targetLabel = getDisplayLabel(st);
   const { data: respData, error } = await db
     .from('responses')
     .select('answers')
@@ -430,7 +447,7 @@ async function loadMyStats() {
   (respData || []).forEach(r => {
     const arr = Array.isArray(r.answers) ? r.answers : [];
     arr.forEach((picks, qIdx) => {
-      if (Array.isArray(picks) && picks.includes(st.nickname) && qIdx < scores.length) {
+      if (Array.isArray(picks) && picks.includes(targetLabel) && qIdx < scores.length) {
         scores[qIdx] += 1;
       }
     });
@@ -457,7 +474,7 @@ async function loadMyStats() {
     data: {
       labels: appData.questions.map((_, i) => `ข้อ ${i + 1}`),
       datasets: [{
-        label: `คะแนนโหวตของ ${st.nickname}`,
+        label: `คะแนนโหวตของ ${targetLabel}`,
         data: scores,
         backgroundColor: 'rgba(79, 70, 229, 0.22)',
         borderColor: '#4F46E5',
@@ -504,5 +521,5 @@ function copySurveyLink() {
 }
 
 function escapeJs(str) {
-  return String(str).replace(/'/g, "\'");
-}
+  return String(str).replace(/'/g, "\\'");
+                              }
