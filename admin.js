@@ -519,8 +519,7 @@ function exportRawCSV() {
   const csvLines = [headers].concat(rows).map(row =>
     row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')
   );
-  const blob = new Blob(['﻿' + csvLines.join('
-')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -663,10 +662,7 @@ async function confirmImportStudents() {
 }
 
 function downloadTemplate() {
-  const csvContent = '﻿ห้องเรียน,เลขที่,ชื่อ-นามสกุล,ชื่อเล่น,รหัส PIN
-ห้อง 1,1,นายสมชาย ใจดี,ชาย,1001
-ห้อง 1,2,นางสาวสมหญิง รักเรียน,หญิง,1002
-';
+  const csvContent = '\uFEFFห้องเรียน,เลขที่,ชื่อ-นามสกุล,ชื่อเล่น,รหัส PIN\nห้อง 1,1,นายสมชาย ใจดี,ชาย,1001\nห้อง 1,2,นางสาวสมหญิง รักเรียน,หญิง,1002\n';
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -721,5 +717,5 @@ function escapeHtml(str) {
 }
 
 function escapeJs(str) {
-  return String(str).replace(/'/g, "\'");
+  return String(str).replace(/'/g, "\\'");
 }
