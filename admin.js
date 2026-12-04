@@ -401,12 +401,7 @@ function copyPendingForLine() {
     `${i + 1}. ${s.no ? 'เลขที่ ' + s.no + ' ' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`
   );
   const link = getSurveyFrontUrl(dashboardCache.selectedRoom);
-  const msg = `📢 แจ้งเตือนทำแบบสอบถาม "ใครเอ่ย" (${roomLabel})
-ยังเหลืออีก ${lines.length} คนที่ยังไม่ได้ส่งครับ:
-${lines.join('
-')}
-
-🔗 ลิงก์เข้าทำ: ${link}`;
+  const msg = `📢 แจ้งเตือนทำแบบสอบถาม "ใครเอ่ย" (${roomLabel})\nยังเหลืออีก ${lines.length} คนที่ยังไม่ได้ส่งครับ:\n${lines.join('\n')}\n\n🔗 ลิงก์เข้าทำ: ${link}`;
   navigator.clipboard.writeText(msg).then(() => {
     showToast('คัดลอกข้อความทวงงานสำหรับส่ง LINE เรียบร้อยแล้ว!');
   });
