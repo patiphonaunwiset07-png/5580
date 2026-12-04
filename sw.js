@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-pro-v8';
+const CACHE_NAME = 'who-is-it-pro-v9';
 const ASSETS = [
   './',
   './index.html',

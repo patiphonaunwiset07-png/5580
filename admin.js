@@ -430,8 +430,11 @@ function copyPendingForLine() {
   });
 }
 
+let currentDisplayedStudents = [];
+
 function renderStudentsManageTable(students) {
-  document.getElementById('studentTotalCount').textContent = students.length;
+  currentDisplayedStudents = students || [];
+  document.getElementById('studentTotalCount').textContent = currentDisplayedStudents.length;
   document.getElementById('studentsManageBody').innerHTML = students.map(s => `
     <tr>
       <td class="px-3 py-2">
@@ -465,9 +468,82 @@ function renderStudentsManageTable(students) {
   `).join('');
 }
 
+
+async function bulkUpdateClassroom() {
+  const newRoom = (document.getElementById('bulkClassroomInput')?.value || '').trim();
+  if (!newRoom) return showToast('กรุณากรอกชื่อชั้น/ทับที่ต้องการเปลี่ยนก่อน', true);
+  if (!currentDisplayedStudents.length) return showToast('ไม่มีรายชื่อนักเรียนในตาราง', true);
+
+  if (!confirm(`ยืนยันเปลี่ยน "ชั้น/ทับ" ของนักเรียนที่แสดงอยู่ทั้งหมด ${currentDisplayedStudents.length} คน เป็น "${newRoom}" ใช่หรือไม่?`)) return;
+
+  const btn = document.getElementById('bulkClassroomBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังอัปเดต...';
+
+  try {
+    const ids = currentDisplayedStudents.map(s => s.id);
+    const { error } = await db.from('students').update({ classroom: newRoom }).in('id', ids);
+    if (error) throw error;
+
+    document.getElementById('bulkClassroomInput').value = '';
+    const roomFilterEl = document.getElementById('adminClassroomFilter');
+    if (roomFilterEl && roomFilterEl.value !== 'ALL') {
+      // เปลี่ยนตัวกรองตามไปที่ห้องใหม่เพื่อให้เห็นรายชื่อทันที
+      const opt = document.createElement('option');
+      opt.value = newRoom;
+      opt.textContent = newRoom;
+      roomFilterEl.appendChild(opt);
+      roomFilterEl.value = newRoom;
+    }
+    showToast(`เปลี่ยนชั้น/ทับเป็น "${newRoom}" เรียบร้อยแล้ว (${ids.length} คน)`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('เปลี่ยนไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🏫 เปลี่ยนทั้งหมดในตาราง';
+  }
+}
+
+async function autoRunStudentNumbers() {
+  if (!currentDisplayedStudents.length) return showToast('ไม่มีรายชื่อนักเรียนในตาราง', true);
+  if (!confirm(`ยืนยันรันเลขที่ 1 ถึง ${currentDisplayedStudents.length} ให้อัตโนมัติตามลำดับในตารางใช่หรือไม่?`)) return;
+
+  const btn = document.getElementById('autoRunNoBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังรันเลขที่...';
+
+  try {
+    // อัปเดตเป็นชุดทีละ 20 คนเพื่อความรวดเร็วและเสถียร
+    const batchSize = 20;
+    for (let i = 0; i < currentDisplayedStudents.length; i += batchSize) {
+      const chunk = currentDisplayedStudents.slice(i, i + batchSize);
+      const results = await Promise.all(
+        chunk.map((st, idx) =>
+          db.from('students').update({ no: String(i + idx + 1) }).eq('id', st.id)
+        )
+      );
+      const failed = results.find(r => r.error);
+      if (failed) throw failed.error;
+    }
+    showToast(`รันเลขที่ 1 - ${currentDisplayedStudents.length} อัตโนมัติเรียบร้อยแล้ว`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('รันเลขที่ไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔢 รันเลขที่ออโต้ (1, 2, 3...)';
+  }
+}
+
 async function addSingleStudent() {
   const classroom = document.getElementById('addStClass').value.trim() || 'ทั่วไป';
-  const no = document.getElementById('addStNo').value.trim();
+  let no = document.getElementById('addStNo').value.trim();
+  if (!no) {
+    const sameRoom = (dashboardCache?.allStudents || []).filter(s => (s.classroom || 'ทั่วไป') === classroom);
+    const maxNo = sameRoom.reduce((m, s) => Math.max(m, parseInt(s.no, 10) || 0), 0);
+    no = String(maxNo + 1);
+  }
   let prefix = document.getElementById('addStPrefix').value.trim();
   let rawName = document.getElementById('addStName').value.trim();
   const nickname = document.getElementById('addStNick').value.trim();
@@ -748,6 +824,10 @@ function handleFileSelect(e) {
         const split = splitPrefixFromName(rawName);
         if (!prefix && split.prefix) prefix = split.prefix;
         const full_name = split.full_name;
+        if (!no) {
+          const roomCount = parsedImportStudents.filter(x => x.classroom === classroom).length;
+          no = String(roomCount + 1);
+        }
         if (!pin) pin = String(Math.floor(1000 + Math.random() * 9000));
         if (full_name) parsedImportStudents.push({ classroom, no, prefix, full_name, nickname, pin });
       }
