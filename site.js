@@ -1,5 +1,5 @@
 const db = window.supabaseClient;
-const DRAFT_KEY = 'who_is_it_pro_draft_v4';
+const DRAFT_KEY = 'who_is_it_pro_draft_v7';
 
 let appData = {
   allStudents: [],
@@ -12,11 +12,23 @@ let appData = {
 };
 
 let selectedClassroom = 'ALL';
+let lockedRoomFromUrl = '';
 let selectedStudent = null;
 let userNickname = '';
 let searchKeyword = '';
 let answers = [];
 let myRadarInstance = null;
+
+// แยกคำนำหน้าและชื่อ-สกุลให้สวยงาม
+function getFullDisplayName(student) {
+  if (!student) return '';
+  const p = (student.prefix || '').trim();
+  const n = (student.fullName || '').trim();
+  if (!p) return n;
+  // ป้องกันซ้ำถ้าใน fullName มีคำนำหน้าติดมาแล้ว
+  if (n.startsWith(p)) return n;
+  return `${p}${n}`;
+}
 
 // ตัดคำนำหน้าและนามสกุลออก เอาแค่ชื่อจริงอย่างเดียว (ถ้ามีชื่อเล่นแล้วจะใช้ชื่อเล่นแทน)
 function getShortRealName(fullName) {
@@ -34,6 +46,9 @@ function getStudentDisplayName(student) {
 }
 
 window.onload = async () => {
+  const urlParams = new URLSearchParams(window.location.search);
+  lockedRoomFromUrl = (urlParams.get('room') || '').trim();
+
   try {
     const [stRes, qRes, respRes, setRes] = await Promise.all([
       db.from('students').select('*').order('id', { ascending: true }),
@@ -63,6 +78,7 @@ window.onload = async () => {
       id: s.id,
       classroom: (s.classroom || 'ทั่วไป').trim(),
       no: String(s.no || '').trim(),
+      prefix: String(s.prefix || '').trim(),
       fullName: String(s.full_name || '').trim(),
       nickname: String(s.nickname || '').trim(),
       pin: String(s.pin || '').trim()
@@ -126,7 +142,12 @@ function initApp() {
       opt.textContent = c;
       cSelect.appendChild(opt);
     });
-    if (appData.classrooms.length === 1) {
+
+    if (lockedRoomFromUrl && appData.classrooms.includes(lockedRoomFromUrl)) {
+      selectedClassroom = lockedRoomFromUrl;
+      cSelect.value = lockedRoomFromUrl;
+      cSelect.disabled = true;
+    } else if (appData.classrooms.length === 1) {
       selectedClassroom = appData.classrooms[0];
       cSelect.value = selectedClassroom;
     }
@@ -161,9 +182,9 @@ function renderStudentDropdown() {
     const isDone = appData.submittedNames.includes(`${s.classroom}::${s.fullName}`);
     const opt = document.createElement('option');
     opt.value = idx;
-    const roomPrefix = appData.classrooms.length > 1 ? `[${s.classroom}] ` : '';
+    const roomPrefix = (appData.classrooms.length > 1 && selectedClassroom === 'ALL') ? `[${s.classroom}] ` : '';
     const nickText = s.nickname ? ` (${s.nickname})` : '';
-    opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${s.fullName}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
+    opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${getFullDisplayName(s)}${nickText}${isDone ? ' [ส่งแล้ว]' : ''}`;
     if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
     select.appendChild(opt);
   });
@@ -209,9 +230,7 @@ function onSelectStudent() {
 }
 
 function buildPeerChoices() {
-  // แยกชั้นแยกทับอย่างชัดเจน: ดึงเฉพาะเพื่อนในชั้นเรียน/ทับเดียวกันกับผู้ตอบ
   const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
-
   const seenLabels = new Set();
   appData.peerChoices = [];
 
@@ -219,14 +238,12 @@ function buildPeerChoices() {
     const oldDisplay = getStudentDisplayName(p);
     const shortReal = getShortRealName(p.fullName);
 
-    // ถ้าเป็นคนที่กำลังทำแบบสอบถาม และกรอกชื่อเล่นแล้ว ให้เปลี่ยนจากชื่อจริงเป็นชื่อเล่นทันที
     let newLabel = oldDisplay;
     if (p.id === selectedStudent.id && userNickname) {
       newLabel = userNickname;
       p.nickname = userNickname;
       selectedStudent.nickname = userNickname;
 
-      // แทนที่คำตอบเดิมที่เคยเลือกชื่อจริงหรือชื่อเดิมของตัวเอง ให้กลายเป็นชื่อเล่นแทน
       const candidatesToReplace = new Set([oldDisplay, shortReal, p.fullName].filter(Boolean));
       answers = answers.map(arr =>
         arr.map(item => (candidatesToReplace.has(item) ? newLabel : item))
@@ -239,7 +256,7 @@ function buildPeerChoices() {
     appData.peerChoices.push({
       studentId: p.id,
       label: newLabel,
-      searchKey: `${newLabel} ${p.fullName} ${p.no}`.toLowerCase()
+      searchKey: `${newLabel} ${p.prefix} ${p.fullName} ${p.no}`.toLowerCase()
     });
   });
 }
@@ -262,7 +279,7 @@ function startSurvey() {
 
   const roomTag = selectedStudent.classroom ? `[${selectedStudent.classroom}] ` : '';
   document.getElementById('respondentLabel').textContent =
-    `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${selectedStudent.fullName} (${userNickname})`;
+    `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${getFullDisplayName(selectedStudent)} (${userNickname})`;
   document.getElementById('ruleHint').textContent =
     `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
     (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
@@ -406,7 +423,6 @@ async function submitForm() {
       }
     }
 
-    // บันทึกชื่อเล่นลงตาราง students เพื่อเปลี่ยนชื่อจริงเป็นชื่อเล่นแทนในอนาคต
     if (userNickname) {
       await db.from('students').update({ nickname: userNickname }).eq('id', selectedStudent.id);
       selectedStudent.nickname = userNickname;
@@ -415,6 +431,7 @@ async function submitForm() {
     const { error } = await db.from('responses').insert([{
       classroom: selectedStudent.classroom,
       no: selectedStudent.no,
+      prefix: selectedStudent.prefix || '',
       full_name: selectedStudent.fullName,
       nickname: userNickname,
       answers
@@ -445,7 +462,7 @@ function populateMyStatsStudents() {
   appData.allStudents.forEach((s, idx) => {
     const opt = document.createElement('option');
     opt.value = idx;
-    opt.textContent = `${appData.classrooms.length > 1 ? '[' + s.classroom + '] ' : ''}${s.fullName}${s.nickname ? ' (' + s.nickname + ')' : ''}`;
+    opt.textContent = `${appData.classrooms.length > 1 ? '[' + s.classroom + '] ' : ''}${getFullDisplayName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`;
     sel.appendChild(opt);
   });
 }
@@ -535,7 +552,11 @@ async function loadMyStats() {
 
 // ================= QR Code Share =================
 function getSurveyUrl() {
-  return window.location.href.split('?')[0].split('#')[0];
+  const base = window.location.href.split('?')[0].split('#')[0];
+  if (selectedClassroom && selectedClassroom !== 'ALL') {
+    return `${base}?room=${encodeURIComponent(selectedClassroom)}`;
+  }
+  return base;
 }
 
 function openPublicQrModal() {

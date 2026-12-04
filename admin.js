@@ -1,5 +1,21 @@
 const db = window.supabaseClient;
 
+function splitPrefixFromName(rawName) {
+  const s = String(rawName || '').trim();
+  const m = s.match(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*(.*)$/);
+  if (m) return { prefix: m[1].trim(), full_name: m[2].trim() };
+  return { prefix: '', full_name: s };
+}
+
+function formatFullName(s) {
+  if (!s) return '';
+  const p = (s.prefix || '').trim();
+  const n = (s.full_name || '').trim();
+  if (!p) return n;
+  return n.startsWith(p) ? n : `${p}${n}`;
+}
+
+
 let dashboardCache = null;
 let votesChartInstance = null;
 let adminRadarInstance = null;
@@ -169,14 +185,36 @@ async function loadDashboard() {
 
     dashboardCache = { allStudents, students, questions, activeQuestions, responses, leaderboard, topByQuestion };
 
-    // อัปเดตสถิติ
+    // อัปเดตตัวเลือกห้องในแท็บ QR Code
+    const qrRoomEl = document.getElementById('qrRoomSelect');
+    if (qrRoomEl) {
+      const prevQrRoom = qrRoomEl.value || 'ALL';
+      qrRoomEl.innerHTML = '<option value="ALL">ทุกชั้น/ทับ (หน้าหลัก)</option>';
+      classrooms.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c;
+        opt.textContent = c;
+        if (c === prevQrRoom) opt.selected = true;
+        qrRoomEl.appendChild(opt);
+      });
+      updateQrByRoom();
+    }
+
+    // อัปเดตสถิติ + Progress Bar
+    const pct = students.length > 0 ? Math.round((submittedSet.size / students.length) * 100) : 0;
     document.getElementById('statSubmitted').textContent = `${submittedSet.size} / ${students.length}`;
     document.getElementById('statPending').textContent = notSubmitted.length;
+    const pctEl = document.getElementById('statPercentText');
+    const barEl = document.getElementById('statProgressBar');
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (barEl) barEl.style.width = `${pct}%`;
+    dashboardCache.notSubmitted = notSubmitted;
+    dashboardCache.selectedRoom = selectedRoom;
 
     if (notSubmitted.length > 0) {
       document.getElementById('pendingBox').classList.remove('hidden');
       document.getElementById('pendingList').textContent =
-        notSubmitted.map(s => `${s.no ? s.no + '.' : ''}${s.full_name}${s.nickname ? ' (' + s.nickname + ')' : ''}`).join(', ');
+        notSubmitted.map(s => `${s.no ? s.no + '.' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`).join(', ');
     } else {
       document.getElementById('pendingBox').classList.add('hidden');
     }
@@ -206,23 +244,8 @@ async function loadDashboard() {
     // เกียรติบัตรดีเด่น
     renderCertificatesTab(topByQuestion);
 
-    // ตารางคำตอบรายคน
-    document.getElementById('respTotalCount').textContent = responses.length;
-    document.getElementById('responsesTableBody').innerHTML = responses.map(r => {
-      const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
-      return `
-        <tr>
-          <td class="px-3 py-2 text-slate-500">${dt}</td>
-          <td class="px-3 py-2">${r.classroom || '-'}</td>
-          <td class="px-3 py-2">${r.no || '-'}</td>
-          <td class="px-3 py-2 font-medium">${r.full_name}</td>
-          <td class="px-3 py-2 text-indigo-600 dark:text-indigo-400 font-medium">${r.nickname}</td>
-          <td class="px-3 py-2 text-right">
-            <button onclick="deleteSingleResponse(${r.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
-          </td>
-        </tr>
-      `;
-    }).join('');
+    // ตารางคำตอบรายคน (รองรับค้นหา)
+    renderFilteredResponses();
 
     // ตารางจัดการนักเรียน & คำถาม
     renderStudentsManageTable(students);
@@ -318,7 +341,7 @@ function openCertModal(qIdx) {
   const item = dashboardCache.topByQuestion[qIdx];
   if (!item || item.winnerObjs.length === 0) return;
 
-  const fullNames = item.winnerObjs.map(w => w.student ? w.student.full_name : w.nickname).join(' และ ');
+  const fullNames = item.winnerObjs.map(w => w.student ? formatFullName(w.student) : w.nickname).join(' และ ');
   const signer = document.getElementById('certSignerInput').value.trim() || 'ครูประจำชั้น';
   const todayStr = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -334,12 +357,71 @@ function closeCertModal() {
 }
 
 // ================= จัดการนักเรียน (CRUD) =================
+function renderFilteredResponses() {
+  if (!dashboardCache) return;
+  const kw = (document.getElementById('respSearchInput')?.value || '').trim().toLowerCase();
+  const list = kw
+    ? dashboardCache.responses.filter(r =>
+        `${r.classroom || ''} ${r.no || ''} ${r.prefix || ''} ${r.full_name || ''} ${r.nickname || ''}`.toLowerCase().includes(kw)
+      )
+    : dashboardCache.responses;
+  document.getElementById('respTotalCount').textContent = list.length;
+  document.getElementById('responsesTableBody').innerHTML = list.map(r => {
+    const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+    return `
+      <tr>
+        <td class="px-3 py-2 text-slate-500">${dt}</td>
+        <td class="px-3 py-2">${r.classroom || '-'}</td>
+        <td class="px-3 py-2">${r.no || '-'}</td>
+        <td class="px-3 py-2 font-medium">${formatFullName(r)}</td>
+        <td class="px-3 py-2 text-indigo-600 dark:text-indigo-400 font-medium">${r.nickname}</td>
+        <td class="px-3 py-2 text-right">
+          <button onclick="deleteSingleResponse(${r.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderFilteredStudents() {
+  if (!dashboardCache) return;
+  const kw = (document.getElementById('studentSearchInput')?.value || '').trim().toLowerCase();
+  const list = kw
+    ? dashboardCache.students.filter(s =>
+        `${s.classroom || ''} ${s.no || ''} ${s.prefix || ''} ${s.full_name || ''} ${s.nickname || ''}`.toLowerCase().includes(kw)
+      )
+    : dashboardCache.students;
+  renderStudentsManageTable(list);
+}
+
+function copyPendingForLine() {
+  if (!dashboardCache || !dashboardCache.notSubmitted) return;
+  const roomLabel = dashboardCache.selectedRoom === 'ALL' ? 'ทุกชั้น/ทับ' : dashboardCache.selectedRoom;
+  const lines = dashboardCache.notSubmitted.map((s, i) =>
+    `${i + 1}. ${s.no ? 'เลขที่ ' + s.no + ' ' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`
+  );
+  const link = getSurveyFrontUrl(dashboardCache.selectedRoom);
+  const msg = `📢 แจ้งเตือนทำแบบสอบถาม "ใครเอ่ย" (${roomLabel})
+ยังเหลืออีก ${lines.length} คนที่ยังไม่ได้ส่งครับ:
+${lines.join('
+')}
+
+🔗 ลิงก์เข้าทำ: ${link}`;
+  navigator.clipboard.writeText(msg).then(() => {
+    showToast('คัดลอกข้อความทวงงานสำหรับส่ง LINE เรียบร้อยแล้ว!');
+  });
+}
+
 function renderStudentsManageTable(students) {
   document.getElementById('studentTotalCount').textContent = students.length;
   document.getElementById('studentsManageBody').innerHTML = students.map(s => `
     <tr>
       <td class="px-3 py-2">${s.classroom || '-'}</td>
       <td class="px-3 py-2">${s.no || '-'}</td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateStudentField(${s.id}, 'prefix', this.value)"
+          placeholder="คำนำหน้า" class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
       <td class="px-3 py-2 font-medium">${s.full_name}</td>
       <td class="px-3 py-2">
         <input type="text" value="${escapeHtml(s.nickname || '')}" onchange="updateStudentField(${s.id}, 'nickname', this.value)"
@@ -359,16 +441,21 @@ function renderStudentsManageTable(students) {
 async function addSingleStudent() {
   const classroom = document.getElementById('addStClass').value.trim() || 'ทั่วไป';
   const no = document.getElementById('addStNo').value.trim();
-  const full_name = document.getElementById('addStName').value.trim();
+  let prefix = document.getElementById('addStPrefix').value.trim();
+  let rawName = document.getElementById('addStName').value.trim();
   const nickname = document.getElementById('addStNick').value.trim();
   const pin = document.getElementById('addStPin').value.trim() || String(Math.floor(1000 + Math.random() * 9000));
 
-  if (!full_name) return showToast('กรุณากรอกชื่อ-นามสกุล', true);
+  if (!rawName) return showToast('กรุณากรอกชื่อ-นามสกุล', true);
+  const split = splitPrefixFromName(rawName);
+  if (!prefix && split.prefix) prefix = split.prefix;
+  const full_name = split.full_name;
 
-  const { error } = await db.from('students').insert([{ classroom, no, full_name, nickname, pin }]);
+  const { error } = await db.from('students').insert([{ classroom, no, prefix, full_name, nickname, pin }]);
   if (error) return showToast('เพิ่มไม่สำเร็จ: ' + error.message, true);
 
   document.getElementById('addStNo').value = '';
+  document.getElementById('addStPrefix').value = '';
   document.getElementById('addStName').value = '';
   document.getElementById('addStNick').value = '';
   document.getElementById('addStPin').value = '';
@@ -392,8 +479,8 @@ async function deleteStudent(id) {
 
 function exportStudentsPinSheet() {
   if (!dashboardCache) return;
-  const headers = ['ห้องเรียน', 'เลขที่', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'รหัส PIN เข้าทำแบบสอบถาม'];
-  const rows = dashboardCache.students.map(s => [s.classroom, s.no, s.full_name, s.nickname, s.pin]);
+  const headers = ['ชั้น/ทับ', 'เลขที่', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'รหัส PIN เข้าทำแบบสอบถาม'];
+  const rows = dashboardCache.students.map(s => [s.classroom, s.no, s.prefix || '', s.full_name, s.nickname, s.pin]);
   const ws = XLSX.utils.aoa_to_sheet([headers].concat(rows));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'รายชื่อและรหัสPIN');
@@ -487,14 +574,14 @@ function exportFullExcel() {
   const wsSummary = XLSX.utils.aoa_to_sheet([sumHeaders].concat(sumRows));
   XLSX.utils.book_append_sheet(wb, wsSummary, 'สรุปผลคะแนน');
 
-  const rawHeaders = ['เวลาส่ง', 'ห้องเรียน', 'เลขที่', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
+  const rawHeaders = ['เวลาส่ง', 'ชั้น/ทับ', 'เลขที่', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
   const rawRows = dashboardCache.responses.map(r => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH') : '';
     const ansCols = qList.map((_, idx) => {
       const a = Array.isArray(r.answers) ? r.answers[idx] : [];
       return Array.isArray(a) ? a.join(', ') : '';
     });
-    return [dt, r.classroom || '', r.no || '', r.full_name, r.nickname].concat(ansCols);
+    return [dt, r.classroom || '', r.no || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
   });
   const wsRaw = XLSX.utils.aoa_to_sheet([rawHeaders].concat(rawRows));
   XLSX.utils.book_append_sheet(wb, wsRaw, 'คำตอบรายบุคคล');
@@ -506,14 +593,14 @@ function exportFullExcel() {
 function exportRawCSV() {
   if (!dashboardCache) return;
   const qList = dashboardCache.activeQuestions;
-  const headers = ['เวลาส่ง', 'ห้องเรียน', 'เลขที่', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
+  const headers = ['เวลาส่ง', 'ชั้น/ทับ', 'เลขที่', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
   const rows = dashboardCache.responses.map(r => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH') : '';
     const ansCols = qList.map((_, idx) => {
       const a = Array.isArray(r.answers) ? r.answers[idx] : [];
       return Array.isArray(a) ? a.join(', ') : '';
     });
-    return [dt, r.classroom || '', r.no || '', r.full_name, r.nickname].concat(ansCols);
+    return [dt, r.classroom || '', r.no || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
   });
 
   const csvLines = [headers].concat(rows).map(row =>
@@ -530,19 +617,29 @@ function exportRawCSV() {
 }
 
 // ================= QR Code Tab =================
-function getSurveyFrontUrl() {
-  return window.location.href.split('?')[0].split('#')[0].replace('admin.html', 'index.html');
+function getSurveyFrontUrl(room = 'ALL') {
+  const base = window.location.href.split('?')[0].split('#')[0].replace('admin.html', 'index.html');
+  if (room && room !== 'ALL') {
+    return `${base}?room=${encodeURIComponent(room)}`;
+  }
+  return base;
 }
 
 function initQrTab() {
-  const url = getSurveyFrontUrl();
+  updateQrByRoom();
+}
+
+function updateQrByRoom() {
+  const room = document.getElementById('qrRoomSelect')?.value || 'ALL';
+  const url = getSurveyFrontUrl(room);
   document.getElementById('adminQrUrl').textContent = url;
   document.getElementById('adminQrImg').src =
     `https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=12&data=${encodeURIComponent(url)}`;
 }
 
 function copyAdminSurveyUrl() {
-  navigator.clipboard.writeText(getSurveyFrontUrl()).then(() => {
+  const room = document.getElementById('qrRoomSelect')?.value || 'ALL';
+  navigator.clipboard.writeText(getSurveyFrontUrl(room)).then(() => {
     showToast('คัดลอกลิงก์แบบสอบถามเรียบร้อยแล้ว');
   });
 }
@@ -581,26 +678,37 @@ function handleFileSelect(e) {
         startIdx = 1;
       }
 
+      const headerText = rows.length > 0 ? rows[0].join(' ') : '';
+      const hasPrefixCol = headerText.includes('คำนำหน้า');
       parsedImportStudents = [];
       for (let i = startIdx; i < rows.length; i++) {
         const r = rows[i];
         if (!r || r.length === 0) continue;
-        // รองรับทั้งแบบ 5 คอลัมน์ (ห้อง, เลขที่, ชื่อ, ชื่อเล่น, PIN) และแบบ 3 คอลัมน์ (เลขที่, ชื่อ, ชื่อเล่น)
-        let classroom = 'ห้อง 1', no = '', full_name = '', nickname = '', pin = '';
-        if (r.length >= 4 && isNaN(Number(r[0]))) {
-          classroom = String(r[0] || 'ห้อง 1').trim();
+        let classroom = 'ม.1/1', no = '', prefix = '', rawName = '', nickname = '', pin = '';
+        if (hasPrefixCol || r.length >= 6) {
+          classroom = String(r[0] || 'ม.1/1').trim();
           no = String(r[1] || '').trim();
-          full_name = String(r[2] || '').trim();
+          prefix = String(r[2] || '').trim();
+          rawName = String(r[3] || '').trim();
+          nickname = String(r[4] || '').trim();
+          pin = String(r[5] || '').trim();
+        } else if (r.length >= 4 && isNaN(Number(r[0]))) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          rawName = String(r[2] || '').trim();
           nickname = String(r[3] || '').trim();
           pin = String(r[4] || '').trim();
         } else {
           no = String(r[0] || '').trim();
-          full_name = String(r[1] || '').trim();
+          rawName = String(r[1] || '').trim();
           nickname = String(r[2] || '').trim();
           pin = String(r[3] || '').trim();
         }
+        const split = splitPrefixFromName(rawName);
+        if (!prefix && split.prefix) prefix = split.prefix;
+        const full_name = split.full_name;
         if (!pin) pin = String(Math.floor(1000 + Math.random() * 9000));
-        if (full_name) parsedImportStudents.push({ classroom, no, full_name, nickname, pin });
+        if (full_name) parsedImportStudents.push({ classroom, no, prefix, full_name, nickname, pin });
       }
 
       if (parsedImportStudents.length === 0) {
@@ -615,6 +723,7 @@ function handleFileSelect(e) {
           <tr>
             <td class="px-3 py-1.5">${s.classroom}</td>
             <td class="px-3 py-1.5 text-slate-500">${s.no || '-'}</td>
+            <td class="px-3 py-1.5 text-slate-500">${s.prefix || '-'}</td>
             <td class="px-3 py-1.5 font-medium">${s.full_name}</td>
             <td class="px-3 py-1.5">${s.nickname || '-'}</td>
             <td class="px-3 py-1.5 font-mono text-indigo-600">${s.pin}</td>
@@ -662,7 +771,7 @@ async function confirmImportStudents() {
 }
 
 function downloadTemplate() {
-  const csvContent = '\uFEFFห้องเรียน,เลขที่,ชื่อ-นามสกุล,ชื่อเล่น,รหัส PIN\nห้อง 1,1,นายสมชาย ใจดี,ชาย,1001\nห้อง 1,2,นางสาวสมหญิง รักเรียน,หญิง,1002\n';
+  const csvContent = '\uFEFFชั้น/ทับ,เลขที่,คำนำหน้า,ชื่อ-นามสกุล,ชื่อเล่น,รหัส PIN\nม.1/1,1,ด.ช.,สมชาย ใจดี,ชาย,1001\nม.1/1,2,ด.ญ.,สมหญิง รักเรียน,หญิง,1002\n';
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

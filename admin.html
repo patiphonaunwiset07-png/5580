@@ -105,8 +105,23 @@
             </div>
           </div>
 
-          <div id="pendingBox" class="hidden bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-2xl p-4">
-            <div class="font-semibold text-amber-800 dark:text-amber-300 text-xs mb-1">รายชื่อที่ยังไม่ส่ง:</div>
+          <div class="card-surface rounded-2xl shadow-sm p-4 border">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-semibold">ความคืบหน้าการส่งแบบสอบถาม</span>
+              <span id="statPercentText" class="font-bold text-indigo-600 dark:text-indigo-400">0%</span>
+            </div>
+            <div class="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2.5 overflow-hidden">
+              <div id="statProgressBar" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="pendingBox" class="hidden bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-semibold text-amber-800 dark:text-amber-300 text-xs">รายชื่อที่ยังไม่ส่ง:</div>
+              <button type="button" onclick="copyPendingForLine()" class="no-print text-[11px] bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded-lg font-medium transition">
+                📋 คัดลอกทวงใน LINE กลุ่ม
+              </button>
+            </div>
             <div id="pendingList" class="text-xs text-amber-900 dark:text-amber-200 leading-relaxed"></div>
           </div>
 
@@ -161,7 +176,10 @@
         <div class="card-surface border rounded-2xl shadow-sm p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="font-bold text-sm">📝 รายการคำตอบรายคน (<span id="respTotalCount">0</span> คน)</h4>
-            <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ ดาวน์โหลด Excel ทั้งหมด</button>
+            <div class="flex flex-wrap gap-2 items-center">
+              <input id="respSearchInput" type="text" oninput="renderFilteredResponses()" placeholder="🔍 ค้นหาชื่อ/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+              <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ ดาวน์โหลด Excel</button>
+            </div>
           </div>
           <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
             <table class="w-full text-left text-xs whitespace-nowrap">
@@ -186,9 +204,17 @@
         <!-- เพิ่มนักเรียนรายคน -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <h4 class="font-bold text-sm">➕ เพิ่มรายชื่อนักเรียนรายคน</h4>
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
             <input id="addStClass" type="text" value="ม.1/1" placeholder="ชั้น/ทับ เช่น ม.1/1" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStNo" type="text" placeholder="เลขที่" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <select id="addStPrefix" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-2 text-xs bg-white dark:bg-slate-800">
+              <option value="">-- คำนำหน้า --</option>
+              <option value="ด.ช.">ด.ช.</option>
+              <option value="ด.ญ.">ด.ญ.</option>
+              <option value="นาย">นาย</option>
+              <option value="นางสาว">นางสาว</option>
+              <option value="น.ส.">น.ส.</option>
+            </select>
             <input id="addStName" type="text" placeholder="ชื่อ-นามสกุล *" class="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStNick" type="text" placeholder="ชื่อเล่น" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStPin" type="text" placeholder="PIN (เช่น 1234)" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
@@ -207,7 +233,7 @@
               <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">ไฟล์ตัวอย่าง</button>
             </div>
           </div>
-          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ห้องเรียน | เลขที่ | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (ระบบสุ่ม PIN 4 หลักให้ถ้าเว้นว่าง)</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ชั้น/ทับ | เลขที่ | คำนำหน้า | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (หากไม่มีคอลัมน์คำนำหน้า ระบบจะช่วยแยกจากชื่อให้อัตโนมัติ)</p>
 
           <input id="studentFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleFileSelect(event)"
             class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
@@ -224,8 +250,9 @@
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-100 dark:bg-slate-800 sticky top-0">
                   <tr>
-                    <th class="px-3 py-1.5">ห้อง</th>
+                    <th class="px-3 py-1.5">ชั้น/ทับ</th>
                     <th class="px-3 py-1.5">เลขที่</th>
+                    <th class="px-3 py-1.5">คำนำหน้า</th>
                     <th class="px-3 py-1.5">ชื่อ-นามสกุล</th>
                     <th class="px-3 py-1.5">ชื่อเล่น</th>
                     <th class="px-3 py-1.5">PIN</th>
@@ -243,13 +270,17 @@
 
         <!-- ตารางรายชื่อนักเรียนทั้งหมด -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
-          <h4 class="font-bold text-sm">📋 รายชื่อนักเรียนในระบบ (<span id="studentTotalCount">0</span> คน)</h4>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-bold text-sm">📋 รายชื่อนักเรียนในระบบ (<span id="studentTotalCount">0</span> คน)</h4>
+            <input id="studentSearchInput" type="text" oninput="renderFilteredStudents()" placeholder="🔍 ค้นหาชื่อ/เลขที่/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+          </div>
           <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
             <table class="w-full text-left text-xs whitespace-nowrap">
               <thead class="bg-slate-100 dark:bg-slate-800">
                 <tr>
-                  <th class="px-3 py-2">ห้อง</th>
+                  <th class="px-3 py-2">ชั้น/ทับ</th>
                   <th class="px-3 py-2">เลขที่</th>
+                  <th class="px-3 py-2">คำนำหน้า</th>
                   <th class="px-3 py-2">ชื่อ-นามสกุล</th>
                   <th class="px-3 py-2">ชื่อเล่น</th>
                   <th class="px-3 py-2">รหัส PIN</th>
@@ -285,7 +316,13 @@
       <div id="tab_qr" class="hidden">
         <div class="card-surface border rounded-2xl shadow-sm p-6 text-center space-y-4 max-w-md mx-auto">
           <h4 class="font-bold text-base">📱 QR Code สำหรับนักเรียนสแกนเข้าทำ</h4>
-          <p class="text-xs text-slate-500 dark:text-slate-400">เปิดขึ้นจอโปรเจกเตอร์หรือดาวน์โหลดรูปส่งเข้ากลุ่มไลน์ห้องเรียนได้เลย</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">เลือกสร้าง QR แยกเฉพาะชั้น/ทับได้ เมื่อนักเรียนสแกนระบบจะล็อกห้องให้อัตโนมัติ</p>
+          <div class="flex items-center justify-center gap-2 text-xs">
+            <span class="font-semibold">สร้าง QR สำหรับ:</span>
+            <select id="qrRoomSelect" onchange="updateQrByRoom()" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 bg-white dark:bg-slate-800 outline-none">
+              <option value="ALL">ทุกชั้น/ทับ (หน้าหลัก)</option>
+            </select>
+          </div>
           <div class="bg-white p-5 rounded-2xl border border-slate-200 inline-block">
             <img id="adminQrImg" src="" alt="QR Code" class="w-60 h-60 mx-auto rounded-lg" />
           </div>
