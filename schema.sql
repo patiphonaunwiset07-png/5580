@@ -66,7 +66,8 @@ create table if not exists public.survey_settings (
   prevent_same_vote_all boolean default true,
   use_nickname boolean default true,
   allow_my_stats boolean default true,
-  close_at timestamptz default null
+  close_at timestamptz default null,
+  allow_text_answer boolean default false
 );
 
 alter table public.survey_settings add column if not exists site_title text default 'แบบสอบถาม "ใครเอ่ย"';
@@ -76,12 +77,13 @@ alter table public.survey_settings add column if not exists prevent_same_vote_al
 alter table public.survey_settings add column if not exists use_nickname boolean default true;
 alter table public.survey_settings add column if not exists allow_my_stats boolean default true;
 alter table public.survey_settings add column if not exists close_at timestamptz default null;
+alter table public.survey_settings add column if not exists allow_text_answer boolean default false;
 
 insert into public.survey_settings (
-  id, site_title, site_subtitle, is_open, max_select, allow_self_vote, allow_duplicate_submit, require_student_pin, prevent_same_vote_all, use_nickname, allow_my_stats, close_at
+  id, site_title, site_subtitle, is_open, max_select, allow_self_vote, allow_duplicate_submit, require_student_pin, prevent_same_vote_all, use_nickname, allow_my_stats, close_at, allow_text_answer
 )
 values (
-  1, 'แบบสอบถาม "ใครเอ่ย"', 'เลือกชื่อเพื่อนตามความรู้สึกจริง', true, 3, false, false, true, true, true, true, null
+  1, 'แบบสอบถาม "ใครเอ่ย"', 'เลือกชื่อเพื่อนตามความรู้สึกจริง', true, 3, false, false, true, true, true, true, null, false
 )
 on conflict (id) do update set
   site_title = coalesce(public.survey_settings.site_title, excluded.site_title),

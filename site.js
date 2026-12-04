@@ -245,17 +245,27 @@ async function fetchAllSurveyData(isInitial = false) {
       preventSameVoteAll: Boolean(settings.prevent_same_vote_all),
       useNickname: settings.use_nickname !== false,
       allowMyStats: settings.allow_my_stats !== false,
-      closeAt: settings.close_at || null
+      closeAt: settings.close_at || null,
+      allowTextAnswer: Boolean(settings.allow_text_answer)
     }
   };
 
+  const isTextMode = Boolean(settings.allow_text_answer);
   if (isInitial) {
-    answers = questions.map(() => []);
+    answers = questions.map(() => (isTextMode ? '' : []));
   } else {
-    // ปรับขนาดอาร์เรย์คำตอบให้ตรงกับจำนวนคำถามล่าสุดโดยไม่ล้างคำตอบเดิม
-    if (answers.length !== questions.length) {
-      answers = questions.map((_, idx) => (Array.isArray(answers[idx]) ? answers[idx] : []));
-    }
+    answers = questions.map((_, idx) => {
+      const cur = answers[idx];
+      if (isTextMode) {
+        if (typeof cur === 'string') return cur;
+        if (Array.isArray(cur)) return cur.join(', ');
+        return '';
+      } else {
+        if (Array.isArray(cur)) return cur;
+        if (typeof cur === 'string' && cur.trim()) return [cur.trim()];
+        return [];
+      }
+    });
     // ซิงก์ selectedStudent ล่าสุด
     if (selectedStudent) {
       const updated = allStudents.find(s => s.id === selectedStudent.id);
@@ -327,9 +337,10 @@ async function handleRealtimeUpdate(sourceTable) {
     // 3. อัปเดตหน้า Step 2 (ปุ่มชื่อเล่นเพื่อน + คำถาม + กติกา) แบบสดๆ
     if (onStep2 && selectedStudent) {
       buildPeerChoices();
-      document.getElementById('ruleHint').textContent =
-        `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
-        (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
+      document.getElementById('ruleHint').textContent = appData.config.allowTextAnswer
+      ? 'โหมดพิมพ์ข้อความ • กรอกคำตอบลงในแต่ละข้อให้ครบถ้วน'
+      : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+        (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
       renderQuestions();
       saveDraft();
     }
@@ -551,9 +562,10 @@ function startSurvey() {
   const nickSuffix = (useNick && userNickname) ? ` (${userNickname})` : '';
   document.getElementById('respondentLabel').textContent =
     `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${getFullDisplayName(selectedStudent)}${nickSuffix}`;
-  document.getElementById('ruleHint').textContent =
-    `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
-    (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
+  document.getElementById('ruleHint').textContent = appData.config.allowTextAnswer
+    ? 'โหมดพิมพ์ข้อความ • กรอกคำตอบลงในแต่ละข้อให้ครบถ้วน'
+    : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+      (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
 
   renderQuestions();
   document.getElementById('step1').classList.add('hidden');
@@ -581,9 +593,22 @@ function clearSearchNick() {
   renderQuestions();
 }
 
+function isAnswerFilled(val) {
+  if (Array.isArray(val)) return val.length > 0;
+  if (typeof val === 'string') return val.trim().length > 0;
+  return false;
+}
+
 function renderQuestions() {
   const container = document.getElementById('questionsList');
   container.innerHTML = '';
+  const isTextMode = Boolean(appData.config.allowTextAnswer);
+
+  // ซ่อนแถบค้นหาชื่อเพื่อนในโหมดพิมพ์ข้อความ
+  const searchWrap = document.getElementById('searchNickInput')?.closest('.mb-4, .card-surface');
+  if (searchWrap && searchWrap.id !== 'questionsList') {
+    searchWrap.classList.toggle('hidden', isTextMode);
+  }
 
   const filteredPeers = searchKeyword
     ? appData.peerChoices.filter(p => p.searchKey.includes(searchKeyword))
@@ -594,29 +619,48 @@ function renderQuestions() {
     card.id = `qCard_${qIdx}`;
     card.className = 'card-surface rounded-2xl shadow-sm p-4 border transition';
 
+    if (isTextMode) {
+      const val = typeof answers[qIdx] === 'string' ? answers[qIdx] : (Array.isArray(answers[qIdx]) ? answers[qIdx].join(', ') : '');
+      const filled = val.trim().length > 0;
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-2.5">
+          <h3 class="text-sm font-semibold">${qObj.title}</h3>
+          <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+            ${filled ? 'กรอกแล้ว' : 'ยังไม่กรอก'}
+          </span>
+        </div>
+        <textarea rows="2" oninput="onTextAnswerChange(${qIdx}, this.value)"
+          placeholder="พิมพ์คำตอบของข้อนี้..."
+          class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800">${escapeHtmlAttr(val)}</textarea>
+      `;
+      container.appendChild(card);
+      return;
+    }
+
+    const ansArr = Array.isArray(answers[qIdx]) ? answers[qIdx] : [];
     let chipsHtml = '';
     filteredPeers.forEach(peer => {
       const isSelf = !appData.config.allowSelfVote && (peer.studentId === selectedStudent.id || (userNickname && peer.label === userNickname));
-      const isSelected = answers[qIdx].includes(peer.label);
+      const isSelected = ansArr.includes(peer.label);
       const cls = isSelf ? 'chip-disabled bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
         : isSelected ? 'chip-active' : 'bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
       chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(peer.label)}')"`}
         class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${peer.label}</button>`;
     });
 
-    const noneActive = answers[qIdx].includes('ไม่มี');
+    const noneActive = ansArr.includes('ไม่มี');
     chipsHtml += `<button type="button" onclick="toggleNone(${qIdx})"
       class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${noneActive ? 'chip-none-active' : 'bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-500 border-slate-300 dark:border-slate-700'}">ไม่มี</button>`;
 
-    const selectedSummary = answers[qIdx].length > 0 && !noneActive
-      ? `<div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-indigo-600 dark:text-indigo-400">เลือกแล้ว: <b>${answers[qIdx].join(', ')}</b></div>`
+    const selectedSummary = ansArr.length > 0 && !noneActive
+      ? `<div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-indigo-600 dark:text-indigo-400">เลือกแล้ว: <b>${ansArr.join(', ')}</b></div>`
       : '';
 
     card.innerHTML = `
       <div class="flex items-start justify-between gap-2 mb-3">
         <h3 class="text-sm font-semibold">${qObj.title}</h3>
-        <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${answers[qIdx].length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
-          ${answers[qIdx].length ? (noneActive ? 'ไม่มี' : answers[qIdx].length + '/' + appData.config.maxSelect) : 'ยังไม่เลือก'}
+        <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${ansArr.length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+          ${ansArr.length ? (noneActive ? 'ไม่มี' : ansArr.length + '/' + appData.config.maxSelect) : 'ยังไม่เลือก'}
         </span>
       </div>
       <div class="flex flex-wrap gap-2">${chipsHtml}</div>
@@ -627,8 +671,28 @@ function renderQuestions() {
   updateProgress();
 }
 
+function onTextAnswerChange(qIdx, textVal) {
+  answers[qIdx] = textVal;
+  saveDraft();
+  updateProgress();
+  const card = document.getElementById(`qCard_${qIdx}`);
+  if (card) {
+    card.classList.remove('ring-2', 'ring-rose-500');
+    const badge = card.querySelector('span');
+    if (badge) {
+      const filled = textVal.trim().length > 0;
+      badge.textContent = filled ? 'กรอกแล้ว' : 'ยังไม่กรอก';
+      badge.className = `shrink-0 text-[11px] px-2 py-0.5 rounded-full ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}`;
+    }
+  }
+}
+
+function escapeHtmlAttr(str) {
+  return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function togglePick(qIdx, label) {
-  let arr = answers[qIdx].filter(x => x !== 'ไม่มี');
+  let arr = (Array.isArray(answers[qIdx]) ? answers[qIdx] : []).filter(x => x !== 'ไม่มี');
   if (arr.includes(label)) {
     arr = arr.filter(x => x !== label);
   } else {
@@ -644,13 +708,14 @@ function togglePick(qIdx, label) {
 }
 
 function toggleNone(qIdx) {
-  answers[qIdx] = answers[qIdx].includes('ไม่มี') ? [] : ['ไม่มี'];
+  const cur = Array.isArray(answers[qIdx]) ? answers[qIdx] : [];
+  answers[qIdx] = cur.includes('ไม่มี') ? [] : ['ไม่มี'];
   saveDraft();
   renderQuestions();
 }
 
 function updateProgress() {
-  const done = answers.filter(a => a.length > 0).length;
+  const done = answers.filter(isAnswerFilled).length;
   document.getElementById('answeredCount').textContent = `${done} / ${appData.questions.length}`;
   document.getElementById('progressBar').style.width = `${(done / appData.questions.length) * 100}%`;
 }
@@ -660,23 +725,28 @@ async function submitForm() {
     updateAutoCloseUI();
     return showToast('หมดเวลาการทำแบบสอบถามแล้ว ไม่สามารถส่งคำตอบได้', true);
   }
-  const missingIdx = answers.findIndex(a => a.length === 0);
+  const isTextMode = Boolean(appData.config.allowTextAnswer);
+  const missingIdx = answers.findIndex(a => !isAnswerFilled(a));
   if (missingIdx !== -1) {
     const el = document.getElementById(`qCard_${missingIdx}`);
     el.classList.add('ring-2', 'ring-rose-500');
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    showToast(`กรุณาตอบข้อที่ ${missingIdx + 1} ให้ครบก่อนส่ง`, true);
+    showToast(isTextMode ? `กรุณาพิมพ์คำตอบข้อที่ ${missingIdx + 1} ให้ครบก่อนส่ง` : `กรุณาตอบข้อที่ ${missingIdx + 1} ให้ครบก่อนส่ง`, true);
     return;
   }
 
-  if (appData.config.preventSameVoteAll && answers.length >= 5) {
-    const signatures = answers.map(a => [...a].sort().join(','));
+  if (!isTextMode && appData.config.preventSameVoteAll && answers.length >= 5) {
+    const signatures = answers.map(a => Array.isArray(a) ? [...a].sort().join(',') : String(a));
     const allIdentical = signatures.every(sig => sig === signatures[0] && sig !== 'ไม่มี');
     if (allIdentical) {
       showToast('กรุณาเลือกเพื่อนให้ตรงกับคำถามแต่ละข้อ (ห้ามเลือกชื่อชุดเดิมเหมือนกันทุกข้อ)', true);
       return;
     }
   }
+
+  const normalizedAnswers = isTextMode
+    ? answers.map(a => (typeof a === 'string' ? a.trim() : (Array.isArray(a) ? a.join(', ') : '')))
+    : answers;
 
   const btn = document.getElementById('submitBtn');
   btn.disabled = true;
@@ -708,8 +778,8 @@ async function submitForm() {
       no: selectedStudent.no,
       prefix: selectedStudent.prefix || '',
       full_name: selectedStudent.fullName,
-      nickname: userNickname,
-      answers
+      nickname: userNickname || '',
+      answers: normalizedAnswers
     }]);
 
     if (error) throw error;

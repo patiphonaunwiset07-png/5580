@@ -316,6 +316,8 @@ async function loadDashboard(isRealtime = false) {
           closeAtEl.value = '';
         }
       }
+      const allowTextEl = document.getElementById('set_allowTextAnswer');
+      if (allowTextEl) allowTextEl.checked = Boolean(settings.allow_text_answer);
       document.getElementById('set_maxSelect').value = settings.max_select || 3;
       document.getElementById('set_requireStudentPin').checked = Boolean(settings.require_student_pin);
       document.getElementById('set_preventSameVoteAll').checked = Boolean(settings.prevent_same_vote_all);
@@ -1134,8 +1136,9 @@ function exportFullExcel() {
   const rawRows = dashboardCache.responses.map(r => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH') : '';
     const ansCols = qList.map((_, idx) => {
-      const a = Array.isArray(r.answers) ? r.answers[idx] : [];
-      return Array.isArray(a) ? a.join(', ') : '';
+      const a = Array.isArray(r.answers) ? r.answers[idx] : '';
+      if (Array.isArray(a)) return a.join(', ');
+      return typeof a === 'string' ? a : '';
     });
     return [dt, r.classroom || '', r.no || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
   });
@@ -1153,8 +1156,9 @@ function exportRawCSV() {
   const rows = dashboardCache.responses.map(r => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH') : '';
     const ansCols = qList.map((_, idx) => {
-      const a = Array.isArray(r.answers) ? r.answers[idx] : [];
-      return Array.isArray(a) ? a.join(', ') : '';
+      const a = Array.isArray(r.answers) ? r.answers[idx] : '';
+      if (Array.isArray(a)) return a.join(', ');
+      return typeof a === 'string' ? a : '';
     });
     return [dt, r.classroom || '', r.no || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
   });
@@ -1356,6 +1360,7 @@ async function saveAdminSettings() {
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
       close_at: document.getElementById('set_closeAt')?.value ? new Date(document.getElementById('set_closeAt').value).toISOString() : null,
+      allow_text_answer: document.getElementById('set_allowTextAnswer') ? document.getElementById('set_allowTextAnswer').checked : false,
       max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
       require_student_pin: document.getElementById('set_requireStudentPin').checked,
       prevent_same_vote_all: document.getElementById('set_preventSameVoteAll').checked,
