@@ -1,0 +1,27 @@
+@media (max-width: 640px) {
+  .chip {
+    padding: 0.45rem 0.85rem;
+    font-size: 0.8rem;
+  }
+  header h1 {
+    font-size: 1rem;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printArea, #printArea * {
+    visibility: visible;
+  }
+  #printArea {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
