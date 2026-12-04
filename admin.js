@@ -483,15 +483,46 @@ function renderFilteredStudents() {
 }
 
 function copyPendingForLine() {
-  if (!dashboardCache || !dashboardCache.notSubmitted) return;
-  const roomLabel = dashboardCache.selectedRoom === 'ALL' ? 'ทุกชั้น/ทับ' : dashboardCache.selectedRoom;
-  const lines = dashboardCache.notSubmitted.map((s, i) =>
-    `${i + 1}. ${s.no ? 'เลขที่ ' + s.no + ' ' : ''}${formatFullName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`
-  );
-  const link = getSurveyFrontUrl(dashboardCache.selectedRoom);
-  const msg = `📢 แจ้งเตือนทำแบบสอบถาม "ใครเอ่ย" (${roomLabel})\nยังเหลืออีก ${lines.length} คนที่ยังไม่ได้ส่งครับ:\n${lines.join('\n')}\n\n🔗 ลิงก์เข้าทำ: ${link}`;
+  if (!dashboardCache || !dashboardCache.notSubmitted || dashboardCache.notSubmitted.length === 0) return;
+
+  const grouped = {};
+  dashboardCache.notSubmitted.forEach(s => {
+    const r = (s.classroom || 'ทั่วไป').trim();
+    if (!grouped[r]) grouped[r] = [];
+    grouped[r].push(s);
+  });
+
+  const roomKeys = Object.keys(grouped);
+  const baseLink = getSurveyFrontUrl('ALL');
+
+  const sections = roomKeys.map(room => {
+    const list = grouped[room];
+    const memberLines = list.map((s, idx) => {
+      const noPart = s.no ? `เลขที่ ${s.no} ` : '';
+      const nickPart = s.nickname ? ` (${s.nickname})` : '';
+      return `   ${idx + 1}. ${noPart}${formatFullName(s)}${nickPart}`;
+    });
+    const roomLink = getSurveyFrontUrl(room);
+    return [
+      `🏫 ชั้น/ทับ: ${room} (เหลือ ${list.length} คน)`,
+      ...memberLines,
+      `🔗 ลิงก์ห้องนี้: ${roomLink}`
+    ].join('\n');
+  });
+
+  const headerLine = roomKeys.length > 1
+    ? `📢 แจ้งเตือนทำแบบสอบถาม "ใครเอ่ย" (แยกตามชั้น/ทับ • รวม ${dashboardCache.notSubmitted.length} คน)`
+    : `📢 แจ้งเตือนทำแบบสอบถาม "ใครเอ่ย" (ชั้น/ทับ ${roomKeys[0]} • เหลือ ${dashboardCache.notSubmitted.length} คน)`;
+
+  const msg = [
+    headerLine,
+    '────────────────────',
+    sections.join('\n\n────────────────────\n\n'),
+    roomKeys.length > 1 ? `\n🌐 ลิงก์รวมทุกห้อง: ${baseLink}` : ''
+  ].filter(Boolean).join('\n');
+
   navigator.clipboard.writeText(msg).then(() => {
-    showToast('คัดลอกข้อความทวงงานสำหรับส่ง LINE เรียบร้อยแล้ว!');
+    showToast('คัดลอกข้อความทวงงานแบบแยกชั้นสำหรับส่ง LINE เรียบร้อยแล้ว!');
   });
 }
 
