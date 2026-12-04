@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover" />
+  <title>ระบบจัดการครู Pro - แบบสอบถามใครเอ่ย</title>
+  <link rel="manifest" href="manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="responsive.css" />
+</head>
+<body class="min-h-screen pb-16">
+
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30 no-print">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div>
+        <h1 class="text-base sm:text-lg font-bold">📊 ระบบจัดการครู Pro (Admin)</h1>
+        <p id="adminEmailLabel" class="text-xs text-slate-400">แบบสอบถามใครเอ่ย</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="toggleTheme()" class="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg transition" title="สลับโหมดมืด/สว่าง">🌓</button>
+        <a href="index.html" class="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition">หน้าแบบสอบถาม</a>
+        <button id="logoutBtn" onclick="logoutAdmin()" class="hidden text-xs bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg transition">ออก</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 mt-6">
+    <!-- Login Box -->
+    <section id="loginBox" class="max-w-md mx-auto card-surface rounded-2xl shadow-sm p-6 border space-y-4">
+      <div class="text-center">
+        <h2 class="text-lg font-bold">เข้าสู่ระบบผู้ดูแล</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">ล็อกอินด้วยบัญชี Supabase Auth</p>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium mb-1">อีเมล</label>
+          <input id="loginEmail" type="email" placeholder="teacher@email.com" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm outline-none bg-white dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium mb-1">รหัสผ่าน</label>
+          <input id="loginPassword" type="password" onkeydown="if(event.key==='Enter') loginAdmin()" placeholder="••••••••" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm outline-none bg-white dark:bg-slate-800" />
+        </div>
+        <button id="loginBtn" onclick="loginAdmin()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+          เข้าสู่ระบบ
+        </button>
+        <div class="text-center pt-1">
+          <button type="button" onclick="sendResetEmail()" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline">
+            ลืมรหัสผ่าน? ส่งลิงก์ตั้งรหัสใหม่ไปที่อีเมล
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="dashboardBox" class="hidden space-y-5">
+      <!-- ตัวกรองห้องเรียน + แถบเมนู -->
+      <div class="card-surface rounded-2xl border shadow-sm overflow-hidden no-print">
+        <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold">ห้องเรียน:</span>
+            <select id="adminClassroomFilter" onchange="loadDashboard()" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 bg-white dark:bg-slate-800 outline-none">
+              <option value="ALL">ทั้งหมดทุกห้อง</option>
+            </select>
+          </div>
+          <span class="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Realtime เชื่อมต่อแล้ว
+          </span>
+        </div>
+
+        <div class="flex overflow-x-auto px-2 sm:px-4 text-xs sm:text-sm whitespace-nowrap">
+          <button id="tabBtn_summary" onclick="switchTab('summary')" class="px-3 sm:px-4 py-3 text-slate-500 tab-active">📊 สรุปผล & กราฟ</button>
+          <button id="tabBtn_certs" onclick="switchTab('certs')" class="px-3 sm:px-4 py-3 text-slate-500">🏆 เกียรติบัตรดีเด่น</button>
+          <button id="tabBtn_responses" onclick="switchTab('responses')" class="px-3 sm:px-4 py-3 text-slate-500">📝 คำตอบรายคน</button>
+          <button id="tabBtn_students" onclick="switchTab('students')" class="px-3 sm:px-4 py-3 text-slate-500">👥 จัดการนักเรียน</button>
+          <button id="tabBtn_questions" onclick="switchTab('questions')" class="px-3 sm:px-4 py-3 text-slate-500">❓ จัดการคำถาม</button>
+          <button id="tabBtn_qr" onclick="switchTab('qr')" class="px-3 sm:px-4 py-3 text-slate-500">📱 QR Code</button>
+          <button id="tabBtn_settings" onclick="switchTab('settings')" class="px-3 sm:px-4 py-3 text-slate-500">⚙️ ตั้งค่า</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: สรุปผล & Export -->
+      <div id="tab_summary" class="space-y-5">
+        <div class="flex flex-wrap gap-2 justify-end no-print">
+          <button onclick="loadDashboard()" class="text-xs card-surface border hover:opacity-80 px-3 py-1.5 rounded-lg font-medium">🔄 รีเฟรช</button>
+          <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ Export Excel (2 แท็บ)</button>
+          <button onclick="exportRawCSV()" class="text-xs bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg font-medium">📄 Export CSV</button>
+          <button onclick="window.print()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">🖨️ พิมพ์ / PDF</button>
+        </div>
+
+        <div id="printArea" class="space-y-5">
+          <div class="grid grid-cols-2 gap-4">
+            <div class="card-surface rounded-2xl shadow-sm p-4 border text-center">
+              <div class="text-xs text-indigo-600 dark:text-indigo-400 font-medium">ส่งแบบสอบถามแล้ว</div>
+              <div id="statSubmitted" class="text-3xl font-bold text-indigo-700 dark:text-indigo-300 mt-1">-</div>
+            </div>
+            <div class="card-surface rounded-2xl shadow-sm p-4 border text-center">
+              <div class="text-xs text-amber-600 dark:text-amber-400 font-medium">ยังไม่ส่ง</div>
+              <div id="statPending" class="text-3xl font-bold text-amber-700 dark:text-amber-300 mt-1">-</div>
+            </div>
+          </div>
+
+          <div id="pendingBox" class="hidden bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-2xl p-4">
+            <div class="font-semibold text-amber-800 dark:text-amber-300 text-xs mb-1">รายชื่อที่ยังไม่ส่ง:</div>
+            <div id="pendingList" class="text-xs text-amber-900 dark:text-amber-200 leading-relaxed"></div>
+          </div>
+
+          <div class="card-surface border rounded-2xl shadow-sm p-4">
+            <h4 class="font-bold text-sm mb-3">📈 กราฟคะแนนโหวตรวม (Top 10)</h4>
+            <div class="h-64"><canvas id="votesChart"></canvas></div>
+          </div>
+
+          <div class="card-surface border rounded-2xl shadow-sm p-4">
+            <h4 class="font-bold text-sm mb-3">🏆 อันดับ 1 ของแต่ละข้อ</h4>
+            <div id="topQuestionsList" class="space-y-1.5 text-xs"></div>
+          </div>
+
+          <div class="card-surface border rounded-2xl shadow-sm p-4">
+            <div class="flex items-center justify-between mb-3">
+              <h4 class="font-bold text-sm">📋 ตารางคะแนนโหวตรวมทั้งหมด</h4>
+              <span class="text-[11px] text-slate-400">คลิกที่ชื่อเล่นเพื่อดูกราฟใยแมงมุม 15 ด้าน</span>
+            </div>
+            <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  <tr>
+                    <th class="px-3 py-2">อันดับ</th>
+                    <th class="px-3 py-2">ชื่อเล่น</th>
+                    <th class="px-3 py-2 text-right">รวมโหวตทั้งหมด</th>
+                    <th class="px-3 py-2 text-right">กราฟ</th>
+                  </tr>
+                </thead>
+                <tbody id="leaderboardBody" class="divide-y dark:divide-slate-700"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: เกียรติบัตรดีเด่นอัตโนมัติ -->
+      <div id="tab_certs" class="hidden space-y-4">
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-sm">🏆 ออกเกียรติบัตรผู้ได้รับคะแนนโหวตสูงสุดแต่ละด้าน</h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400">ระบบดึงชื่อ-นามสกุลจริงของผู้ที่ได้อันดับ 1 ในแต่ละข้อมาสร้างเกียรติบัตรให้อัตโนมัติ</p>
+            </div>
+            <input id="certSignerInput" type="text" value="ครูประจำชั้น / ผู้จัดกิจกรรม" placeholder="ชื่อผู้ลงนามในเกียรติบัตร" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
+          </div>
+          <div id="certificatesList" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: คำตอบรายคน -->
+      <div id="tab_responses" class="hidden space-y-4">
+        <div class="card-surface border rounded-2xl shadow-sm p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-bold text-sm">📝 รายการคำตอบรายคน (<span id="respTotalCount">0</span> คน)</h4>
+            <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ ดาวน์โหลด Excel ทั้งหมด</button>
+          </div>
+          <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th class="px-3 py-2">เวลาส่ง</th>
+                  <th class="px-3 py-2">ห้อง</th>
+                  <th class="px-3 py-2">เลขที่</th>
+                  <th class="px-3 py-2">ชื่อ-นามสกุล</th>
+                  <th class="px-3 py-2">ชื่อเล่น</th>
+                  <th class="px-3 py-2 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="responsesTableBody" class="divide-y dark:divide-slate-700"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: จัดการนักเรียน (CRUD + นำเข้าไฟล์) -->
+      <div id="tab_students" class="hidden space-y-4">
+        <!-- เพิ่มนักเรียนรายคน -->
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <h4 class="font-bold text-sm">➕ เพิ่มรายชื่อนักเรียนรายคน</h4>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <input id="addStClass" type="text" value="ห้อง 1" placeholder="ห้องเรียน" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="addStNo" type="text" placeholder="เลขที่" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="addStName" type="text" placeholder="ชื่อ-นามสกุล *" class="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="addStNick" type="text" placeholder="ชื่อเล่น" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="addStPin" type="text" placeholder="PIN (เช่น 1234)" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+          </div>
+          <button onclick="addSingleStudent()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+            + เพิ่มนักเรียน
+          </button>
+        </div>
+
+        <!-- นำเข้าจากไฟล์ -->
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="font-bold text-sm">📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)</h4>
+            <div class="flex gap-3">
+              <button type="button" onclick="exportStudentsPinSheet()" class="text-xs text-emerald-600 hover:underline font-medium">⬇️ โหลดรายชื่อ+PIN แจกเด็ก</button>
+              <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">ไฟล์ตัวอย่าง</button>
+            </div>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ห้องเรียน | เลขที่ | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (ระบบสุ่ม PIN 4 หลักให้ถ้าเว้นว่าง)</p>
+
+          <input id="studentFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleFileSelect(event)"
+            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
+
+          <div id="importPreviewBox" class="hidden space-y-3 pt-3 border-t dark:border-slate-700">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="importCountText" class="font-semibold text-emerald-700"></span>
+              <select id="importMode" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800">
+                <option value="append">เพิ่มต่อท้าย (ข้ามชื่อซ้ำอัตโนมัติ)</option>
+                <option value="replace">แทนที่รายชื่อเดิมทั้งหมด</option>
+              </select>
+            </div>
+            <div class="max-h-48 overflow-y-auto border dark:border-slate-700 rounded-lg">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 dark:bg-slate-800 sticky top-0">
+                  <tr>
+                    <th class="px-3 py-1.5">ห้อง</th>
+                    <th class="px-3 py-1.5">เลขที่</th>
+                    <th class="px-3 py-1.5">ชื่อ-นามสกุล</th>
+                    <th class="px-3 py-1.5">ชื่อเล่น</th>
+                    <th class="px-3 py-1.5">PIN</th>
+                  </tr>
+                </thead>
+                <tbody id="importPreviewBody" class="divide-y dark:divide-slate-700"></tbody>
+              </table>
+            </div>
+            <button id="confirmImportBtn" type="button" onclick="confirmImportStudents()"
+              class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-xs font-semibold transition">
+              ยืนยันนำเข้ารายชื่อลง Supabase
+            </button>
+          </div>
+        </div>
+
+        <!-- ตารางรายชื่อนักเรียนทั้งหมด -->
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <h4 class="font-bold text-sm">📋 รายชื่อนักเรียนในระบบ (<span id="studentTotalCount">0</span> คน)</h4>
+          <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-100 dark:bg-slate-800">
+                <tr>
+                  <th class="px-3 py-2">ห้อง</th>
+                  <th class="px-3 py-2">เลขที่</th>
+                  <th class="px-3 py-2">ชื่อ-นามสกุล</th>
+                  <th class="px-3 py-2">ชื่อเล่น</th>
+                  <th class="px-3 py-2">รหัส PIN</th>
+                  <th class="px-3 py-2 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="studentsManageBody" class="divide-y dark:divide-slate-700"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: จัดการชุดคำถาม (Dynamic CMS) -->
+      <div id="tab_questions" class="hidden space-y-4">
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
+          <h4 class="font-bold text-sm">➕ เพิ่มคำถามข้อใหม่</h4>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input id="newQTitle" type="text" placeholder="คำถาม เช่น 16. ใครเอ่ยเรียนเก่งที่สุด *" class="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="newQBadge" type="text" placeholder="ชื่อรางวัลบนเกียรติบัตร" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+          </div>
+          <button onclick="addQuestionItem()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+            + เพิ่มคำถาม
+          </button>
+        </div>
+
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <h4 class="font-bold text-sm">❓ รายการคำถามทั้งหมด (แก้ไขข้อความ/ชื่อรางวัลได้ทันที)</h4>
+          <div id="questionsManageList" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <!-- TAB 6: QR Code -->
+      <div id="tab_qr" class="hidden">
+        <div class="card-surface border rounded-2xl shadow-sm p-6 text-center space-y-4 max-w-md mx-auto">
+          <h4 class="font-bold text-base">📱 QR Code สำหรับนักเรียนสแกนเข้าทำ</h4>
+          <p class="text-xs text-slate-500 dark:text-slate-400">เปิดขึ้นจอโปรเจกเตอร์หรือดาวน์โหลดรูปส่งเข้ากลุ่มไลน์ห้องเรียนได้เลย</p>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 inline-block">
+            <img id="adminQrImg" src="" alt="QR Code" class="w-60 h-60 mx-auto rounded-lg" />
+          </div>
+          <div id="adminQrUrl" class="text-xs bg-slate-100 dark:bg-slate-800 p-2.5 rounded-xl break-all font-mono"></div>
+          <div class="flex gap-2 justify-center">
+            <button onclick="copyAdminSurveyUrl()" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl text-xs font-semibold transition">
+              📋 คัดลอกลิงก์
+            </button>
+            <button onclick="downloadQrImage()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-xs font-semibold transition">
+              ⬇️ บันทึกรูป QR Code
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 7: ตั้งค่าระบบ -->
+      <div id="tab_settings" class="hidden space-y-4">
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4 text-xs sm:text-sm">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium mb-1">ชื่อหัวข้อเว็บแบบสอบถาม</label>
+              <input id="set_siteTitle" type="text" class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium mb-1">คำอธิบายใต้หัวข้อ</label>
+              <input id="set_siteSubtitle" type="text" class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            </div>
+          </div>
+          <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">เปิดรับคำตอบแบบสอบถาม</div>
+              <div class="text-xs text-slate-500">หากปิด นักเรียนจะไม่สามารถส่งคำตอบได้</div>
+            </div>
+            <input id="set_isOpen" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+          </label>
+          <hr class="dark:border-slate-700" />
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="font-semibold">จำนวนเพื่อนที่เลือกได้สูงสุดต่อข้อ</div>
+              <div class="text-xs text-slate-500">กำหนดได้ตั้งแต่ 1 ถึง 10 คน</div>
+            </div>
+            <input id="set_maxSelect" type="number" min="1" max="10" class="w-20 text-center rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1.5 bg-white dark:bg-slate-800" />
+          </div>
+          <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">บังคับกรอกรหัส PIN นักเรียนก่อนทำ (กันสวมสิทธิ์)</div>
+              <div class="text-xs text-slate-500">ป้องกันนักเรียนแกล้งกดตอบแทนชื่อเพื่อน</div>
+            </div>
+            <input id="set_requireStudentPin" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+          </label>
+          <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">ป้องกันการกดเลือกชื่อชุดเดิมซ้ำทุกข้อ (Anti-Spam)</div>
+              <div class="text-xs text-slate-500">บล็อกการส่งหากตอบชื่อเพื่อนชุดเดียวกันหมดทุกข้อ</div>
+            </div>
+            <input id="set_preventSameVoteAll" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+          </label>
+          <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">อนุญาตให้โหวตตัวเองได้</div>
+              <div class="text-xs text-slate-500">หากปิด ชื่อเล่นของตัวเองจะกดเลือกไม่ได้</div>
+            </div>
+            <input id="set_allowSelfVote" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+          </label>
+          <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">อนุญาตให้ 1 คนส่งซ้ำได้</div>
+              <div class="text-xs text-slate-500">หากปิด คนที่ส่งแล้วจะถูกซ่อนไม่ให้เลือกซ้ำ</div>
+            </div>
+            <input id="set_allowDuplicateSubmit" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+          </label>
+
+          <button id="saveSettingsBtn" onclick="saveAdminSettings()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition">
+            💾 บันทึกการตั้งค่าทั้งหมด
+          </button>
+        </div>
+
+        <div class="bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div>
+            <div class="font-bold text-rose-800 dark:text-rose-300 text-xs sm:text-sm">ล้างคำตอบทั้งหมด (เริ่มรอบใหม่)</div>
+            <div class="text-xs text-rose-600 dark:text-rose-400">ลบคำตอบเดิมทั้งหมด (รายชื่อนักเรียนและคำถามยังอยู่)</div>
+          </div>
+          <button onclick="handleResetResponses()" class="shrink-0 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
+            🗑️ ล้างคำตอบ
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: กราฟใยแมงมุมรายบุคคล (Radar Chart) -->
+  <div id="radarModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeRadarModal()">
+    <div class="card-surface rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl border">
+      <div class="px-5 py-3.5 border-b dark:border-slate-700 flex items-center justify-between">
+        <h3 id="radarModalTitle" class="font-bold text-base">กราฟจุดเด่นรายบุคคล</h3>
+        <button onclick="closeRadarModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="h-64"><canvas id="adminRadarChart"></canvas></div>
+        <div id="radarModalBreakdown" class="space-y-1.5 text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: พรีวิวและพิมพ์เกียรติบัตร -->
+  <div id="certModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeCertModal()">
+    <div class="bg-white text-slate-900 rounded-2xl max-w-3xl w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between no-print">
+        <h3 class="font-bold text-sm">🏆 ตัวอย่างเกียรติบัตร</h3>
+        <div class="flex gap-2">
+          <button onclick="window.print()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded-lg text-xs font-semibold">🖨️ พิมพ์ / บันทึก PDF</button>
+          <button onclick="closeCertModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none px-1">&times;</button>
+        </div>
+      </div>
+
+      <div id="certPrintArea" class="border-8 border-double border-amber-500 bg-gradient-to-br from-amber-50 via-white to-indigo-50 p-8 sm:p-12 text-center rounded-xl space-y-4">
+        <div class="text-4xl">🏅</div>
+        <div class="text-xs tracking-widest text-amber-700 font-semibold uppercase">เกียรติบัตรฉบับนี้ให้ไว้เพื่อแสดงว่า</div>
+        <h2 id="certStudentName" class="text-2xl sm:text-3xl font-bold text-indigo-900 py-1">-</h2>
+        <p class="text-sm text-slate-700">ได้รับคัดเลือกจากการประเมินเพื่อนร่วมชั้นเรียน ในหัวข้อ</p>
+        <div id="certAwardTitle" class="text-lg sm:text-xl font-bold text-amber-700 bg-amber-100/70 inline-block px-6 py-2 rounded-full border border-amber-300">-</div>
+        <p id="certMetaText" class="text-xs text-slate-500 pt-2">-</p>
+        <div class="pt-8">
+          <div class="w-48 border-b border-slate-400 mx-auto mb-1"></div>
+          <div id="certSignerText" class="text-xs font-semibold text-slate-700">ครูประจำชั้น</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "แบบสอบถามใครเอ่ย Pro",
+  "short_name": "ใครเอ่ย",
+  "description": "ระบบแบบสอบถามประเมินเพื่อนร่วมชั้นเรียนแบบเรียลไทม์",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F1F5F9",
+  "theme_color": "#4F46E5",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/3407/3407022.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

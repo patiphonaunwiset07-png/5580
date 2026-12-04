@@ -1,0 +1,508 @@
+const db = window.supabaseClient;
+const DRAFT_KEY = 'who_is_it_pro_draft_v1';
+
+let appData = {
+  allStudents: [],
+  filteredStudents: [],
+  classrooms: [],
+  questions: [],
+  nicknames: [],
+  submittedNames: [],
+  config: {}
+};
+
+let selectedClassroom = 'ALL';
+let selectedStudent = null;
+let userNickname = '';
+let searchKeyword = '';
+let answers = [];
+let myRadarInstance = null;
+
+window.onload = async () => {
+  try {
+    const [stRes, qRes, respRes, setRes] = await Promise.all([
+      db.from('students').select('*').order('id', { ascending: true }),
+      db.from('questions').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
+      db.from('responses').select('full_name, classroom'),
+      db.from('survey_settings').select('*').eq('id', 1).single()
+    ]);
+
+    if (stRes.error) throw stRes.error;
+    if (qRes.error) throw qRes.error;
+
+    const settings = setRes.data || {
+      site_title: 'แบบสอบถาม "ใครเอ่ย"',
+      site_subtitle: 'เลือกชื่อเพื่อนตามความรู้สึกจริง',
+      is_open: true,
+      max_select: 3,
+      allow_self_vote: false,
+      allow_duplicate_submit: false,
+      require_student_pin: true,
+      prevent_same_vote_all: true
+    };
+
+    document.getElementById('siteTitle').textContent = settings.site_title;
+    document.getElementById('siteSubtitle').textContent = settings.site_subtitle;
+
+    const allStudents = (stRes.data || []).map(s => ({
+      id: s.id,
+      classroom: s.classroom || 'ทั่วไป',
+      no: s.no || '',
+      fullName: s.full_name,
+      nickname: s.nickname || '',
+      pin: s.pin || ''
+    })).sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
+
+    const classrooms = Array.from(new Set(allStudents.map(s => s.classroom)));
+    const questions = (qRes.data || []).map(q => ({
+      id: q.id,
+      title: q.title,
+      badgeTitle: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น'
+    }));
+
+    const submittedNames = (respRes.data || []).map(r => `${r.classroom}::${r.full_name}`);
+
+    appData = {
+      allStudents,
+      filteredStudents: allStudents,
+      classrooms,
+      questions,
+      nicknames: [],
+      submittedNames,
+      config: {
+        isOpen: settings.is_open,
+        maxSelect: settings.max_select,
+        allowSelfVote: settings.allow_self_vote,
+        allowDuplicateSubmit: settings.allow_duplicate_submit,
+        requireStudentPin: settings.require_student_pin,
+        preventSameVoteAll: settings.prevent_same_vote_all
+      }
+    };
+
+    answers = questions.map(() => []);
+    initApp();
+  } catch (err) {
+    document.getElementById('loadingBox').innerHTML = `
+      <p class="text-rose-600 text-sm font-medium">เชื่อมต่อฐานข้อมูลไม่สำเร็จ</p>
+      <p class="text-xs text-slate-500 mt-1">${err.message}</p>
+    `;
+  }
+};
+
+function initApp() {
+  document.getElementById('loadingBox').classList.add('hidden');
+  populateMyStatsStudents();
+
+  if (!appData.config.isOpen) {
+    document.getElementById('closedBox').classList.remove('hidden');
+    return;
+  }
+
+  document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
+
+  if (appData.classrooms.length > 1) {
+    const cSelect = document.getElementById('classroomSelect');
+    cSelect.innerHTML = '<option value="ALL">-- แสดงทุกห้องเรียน --</option>';
+    appData.classrooms.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      cSelect.appendChild(opt);
+    });
+    document.getElementById('classroomFilterWrap').classList.remove('hidden');
+  }
+
+  renderStudentDropdown();
+  restoreDraft();
+  document.getElementById('step1').classList.remove('hidden');
+}
+
+function onSelectClassroom() {
+  selectedClassroom = document.getElementById('classroomSelect').value;
+  selectedStudent = null;
+  document.getElementById('nicknameInput').value = '';
+  renderStudentDropdown();
+}
+
+function renderStudentDropdown() {
+  appData.filteredStudents = selectedClassroom === 'ALL'
+    ? appData.allStudents
+    : appData.allStudents.filter(s => s.classroom === selectedClassroom);
+
+  const doneCount = appData.filteredStudents.filter(s =>
+    appData.submittedNames.includes(`${s.classroom}::${s.fullName}`)
+  ).length;
+  document.getElementById('liveStatusBadge').textContent = `ส่งแล้ว ${doneCount}/${appData.filteredStudents.length} คน`;
+
+  const select = document.getElementById('studentSelect');
+  select.innerHTML = '<option value="">-- กรุณาเลือกชื่อของคุณ --</option>';
+  appData.filteredStudents.forEach((s, idx) => {
+    const isDone = appData.submittedNames.includes(`${s.classroom}::${s.fullName}`);
+    const opt = document.createElement('option');
+    opt.value = idx;
+    const roomPrefix = appData.classrooms.length > 1 ? `[${s.classroom}] ` : '';
+    opt.textContent = `${roomPrefix}${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${s.fullName}${isDone ? ' (ส่งแล้ว)' : ''}`;
+    if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
+    select.appendChild(opt);
+  });
+}
+
+function saveDraft() {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      fullName: selectedStudent ? selectedStudent.fullName : '',
+      classroom: selectedStudent ? selectedStudent.classroom : '',
+      nickname: userNickname,
+      answers
+    }));
+  } catch (e) {}
+}
+
+function restoreDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    const idx = appData.filteredStudents.findIndex(s => s.fullName === draft.fullName && s.classroom === draft.classroom);
+    if (idx !== -1 && (!appData.submittedNames.includes(`${draft.classroom}::${draft.fullName}`) || appData.config.allowDuplicateSubmit)) {
+      document.getElementById('studentSelect').value = idx;
+      selectedStudent = appData.filteredStudents[idx];
+      document.getElementById('nicknameInput').value = draft.nickname || selectedStudent.nickname || '';
+      if (Array.isArray(draft.answers) && draft.answers.length === appData.questions.length) {
+        answers = draft.answers;
+      }
+    }
+  } catch (e) {}
+}
+
+function onSelectStudent() {
+  const idx = document.getElementById('studentSelect').value;
+  if (idx === '') {
+    selectedStudent = null;
+    document.getElementById('nicknameInput').value = '';
+    return;
+  }
+  selectedStudent = appData.filteredStudents[Number(idx)];
+  document.getElementById('nicknameInput').value = selectedStudent.nickname || '';
+}
+
+function startSurvey() {
+  if (!selectedStudent) return showToast('กรุณาเลือกชื่อของคุณก่อน', true);
+  userNickname = document.getElementById('nicknameInput').value.trim();
+  if (!userNickname) return showToast('กรุณากรอกชื่อเล่นของคุณ', true);
+
+  if (appData.config.requireStudentPin) {
+    const inputPin = document.getElementById('studentPinInput').value.trim();
+    if (!inputPin) return showToast('กรุณากรอกรหัส PIN ยืนยันตัวตน', true);
+    if (selectedStudent.pin && inputPin !== String(selectedStudent.pin).trim()) {
+      return showToast('รหัส PIN ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', true);
+    }
+  }
+
+  // สร้างรายชื่อเล่นเพื่อนในห้องเดียวกันสำหรับให้กดเลือกโหวต
+  const peers = appData.allStudents.filter(s => s.classroom === selectedStudent.classroom);
+  const nickSet = new Set();
+  peers.forEach(p => { if (p.nickname) nickSet.add(p.nickname); });
+  appData.nicknames = Array.from(nickSet);
+
+  saveDraft();
+  document.getElementById('respondentLabel').textContent =
+    `${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${selectedStudent.fullName} (${userNickname})`;
+  document.getElementById('ruleHint').textContent =
+    `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+    (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
+
+  renderQuestions();
+  document.getElementById('step1').classList.add('hidden');
+  document.getElementById('step2').classList.remove('hidden');
+  document.getElementById('progressContainer').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function backToStep1() {
+  document.getElementById('step2').classList.add('hidden');
+  document.getElementById('progressContainer').classList.add('hidden');
+  document.getElementById('step1').classList.remove('hidden');
+}
+
+function filterNicknames() {
+  searchKeyword = document.getElementById('searchNickInput').value.trim().toLowerCase();
+  document.getElementById('clearSearchBtn').classList.toggle('hidden', !searchKeyword);
+  renderQuestions();
+}
+
+function clearSearchNick() {
+  document.getElementById('searchNickInput').value = '';
+  searchKeyword = '';
+  document.getElementById('clearSearchBtn').classList.add('hidden');
+  renderQuestions();
+}
+
+function renderQuestions() {
+  const container = document.getElementById('questionsList');
+  container.innerHTML = '';
+
+  const filteredNicks = searchKeyword
+    ? appData.nicknames.filter(n => n.toLowerCase().includes(searchKeyword))
+    : appData.nicknames;
+
+  appData.questions.forEach((qObj, qIdx) => {
+    const card = document.createElement('div');
+    card.id = `qCard_${qIdx}`;
+    card.className = 'card-surface rounded-2xl shadow-sm p-4 border transition';
+
+    let chipsHtml = '';
+    filteredNicks.forEach(nick => {
+      const isSelf = !appData.config.allowSelfVote && nick === userNickname;
+      const isSelected = answers[qIdx].includes(nick);
+      const cls = isSelf ? 'chip-disabled bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+        : isSelected ? 'chip-active' : 'bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
+      chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(nick)}')"`}
+        class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${nick}</button>`;
+    });
+
+    const noneActive = answers[qIdx].includes('ไม่มี');
+    chipsHtml += `<button type="button" onclick="toggleNone(${qIdx})"
+      class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${noneActive ? 'chip-none-active' : 'bg-white dark:bg-slate-900 hover:bg-slate-100 text-slate-500 border-slate-300 dark:border-slate-700'}">ไม่มี</button>`;
+
+    const selectedSummary = answers[qIdx].length > 0 && !noneActive
+      ? `<div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-indigo-600 dark:text-indigo-400">เลือกแล้ว: <b>${answers[qIdx].join(', ')}</b></div>`
+      : '';
+
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2 mb-3">
+        <h3 class="text-sm font-semibold">${qObj.title}</h3>
+        <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${answers[qIdx].length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+          ${answers[qIdx].length ? (noneActive ? 'ไม่มี' : answers[qIdx].length + '/' + appData.config.maxSelect) : 'ยังไม่เลือก'}
+        </span>
+      </div>
+      <div class="flex flex-wrap gap-2">${chipsHtml}</div>
+      ${selectedSummary}
+    `;
+    container.appendChild(card);
+  });
+  updateProgress();
+}
+
+function togglePick(qIdx, nick) {
+  let arr = answers[qIdx].filter(x => x !== 'ไม่มี');
+  if (arr.includes(nick)) {
+    arr = arr.filter(x => x !== nick);
+  } else {
+    if (arr.length >= appData.config.maxSelect) {
+      showToast(`ข้อนี้เลือกได้สูงสุด ${appData.config.maxSelect} คน`, true);
+      return;
+    }
+    arr.push(nick);
+  }
+  answers[qIdx] = arr;
+  saveDraft();
+  renderQuestions();
+}
+
+function toggleNone(qIdx) {
+  answers[qIdx] = answers[qIdx].includes('ไม่มี') ? [] : ['ไม่มี'];
+  saveDraft();
+  renderQuestions();
+}
+
+function updateProgress() {
+  const done = answers.filter(a => a.length > 0).length;
+  document.getElementById('answeredCount').textContent = `${done} / ${appData.questions.length}`;
+  document.getElementById('progressBar').style.width = `${(done / appData.questions.length) * 100}%`;
+}
+
+async function submitForm() {
+  const missingIdx = answers.findIndex(a => a.length === 0);
+  if (missingIdx !== -1) {
+    const el = document.getElementById(`qCard_${missingIdx}`);
+    el.classList.add('ring-2', 'ring-rose-500');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast(`กรุณาตอบข้อที่ ${missingIdx + 1} ให้ครบก่อนส่ง`, true);
+    return;
+  }
+
+  // Anti-spam: ตรวจสอบว่ากดเลือกชื่อชุดเดิมซ้ำทุกข้อหรือไม่
+  if (appData.config.preventSameVoteAll && answers.length >= 5) {
+    const signatures = answers.map(a => [...a].sort().join(','));
+    const allIdentical = signatures.every(sig => sig === signatures[0] && sig !== 'ไม่มี');
+    if (allIdentical) {
+      showToast('กรุณาเลือกเพื่อนให้ตรงกับคำถามแต่ละข้อ (ห้ามเลือกชื่อชุดเดิมเหมือนกันทุกข้อ)', true);
+      return;
+    }
+  }
+
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังบันทึกข้อมูล...';
+
+  try {
+    if (!appData.config.allowDuplicateSubmit) {
+      const { data: exist } = await db
+        .from('responses')
+        .select('id')
+        .eq('classroom', selectedStudent.classroom)
+        .eq('full_name', selectedStudent.fullName)
+        .limit(1);
+      if (exist && exist.length > 0) {
+        showToast('รายชื่อนี้ได้ส่งแบบสอบถามไปแล้ว', true);
+        btn.disabled = false;
+        btn.textContent = 'ส่งแบบสอบถาม ✓';
+        return;
+      }
+    }
+
+    if (!selectedStudent.nickname && userNickname) {
+      await db.from('students').update({ nickname: userNickname }).eq('id', selectedStudent.id);
+    }
+
+    const { error } = await db.from('responses').insert([{
+      classroom: selectedStudent.classroom,
+      no: selectedStudent.no,
+      full_name: selectedStudent.fullName,
+      nickname: userNickname,
+      answers
+    }]);
+
+    if (error) throw error;
+
+    localStorage.removeItem(DRAFT_KEY);
+    document.getElementById('step2').classList.add('hidden');
+    document.getElementById('progressContainer').classList.add('hidden');
+    document.getElementById('step3').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (typeof confetti === 'function') {
+      confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+    }
+  } catch (err) {
+    showToast('ส่งไม่สำเร็จ: ' + err.message, true);
+    btn.disabled = false;
+    btn.textContent = 'ส่งแบบสอบถาม ✓';
+  }
+}
+
+// ================= Student Result Portal (Radar Chart) =================
+function populateMyStatsStudents() {
+  const sel = document.getElementById('myStatsStudentSelect');
+  sel.innerHTML = '<option value="">-- เลือกชื่อของคุณ --</option>';
+  appData.allStudents.forEach((s, idx) => {
+    const opt = document.createElement('option');
+    opt.value = idx;
+    opt.textContent = `${appData.classrooms.length > 1 ? '[' + s.classroom + '] ' : ''}${s.fullName}${s.nickname ? ' (' + s.nickname + ')' : ''}`;
+    sel.appendChild(opt);
+  });
+}
+
+function openMyStatsModal() {
+  document.getElementById('myStatsPinInput').classList.toggle('hidden', !appData.config.requireStudentPin);
+  document.getElementById('myStatsModal').classList.remove('hidden');
+}
+
+function closeMyStatsModal() {
+  document.getElementById('myStatsModal').classList.add('hidden');
+}
+
+async function loadMyStats() {
+  const idx = document.getElementById('myStatsStudentSelect').value;
+  if (idx === '') return showToast('กรุณาเลือกชื่อของคุณก่อน', true);
+  const st = appData.allStudents[Number(idx)];
+
+  if (appData.config.requireStudentPin) {
+    const pin = document.getElementById('myStatsPinInput').value.trim();
+    if (st.pin && pin !== String(st.pin).trim()) {
+      return showToast('รหัส PIN ไม่ถูกต้อง', true);
+    }
+  }
+
+  if (!st.nickname) {
+    return showToast('ยังไม่มีข้อมูลชื่อเล่นของคุณในระบบ', true);
+  }
+
+  const { data: respData, error } = await db
+    .from('responses')
+    .select('answers')
+    .eq('classroom', st.classroom);
+
+  if (error) return showToast('โหลดข้อมูลไม่สำเร็จ: ' + error.message, true);
+
+  const scores = new Array(appData.questions.length).fill(0);
+  (respData || []).forEach(r => {
+    const arr = Array.isArray(r.answers) ? r.answers : [];
+    arr.forEach((picks, qIdx) => {
+      if (Array.isArray(picks) && picks.includes(st.nickname) && qIdx < scores.length) {
+        scores[qIdx] += 1;
+      }
+    });
+  });
+
+  const total = scores.reduce((a, b) => a + b, 0);
+  document.getElementById('myTotalVotes').textContent = `${total} คะแนน`;
+
+  let maxVal = 0;
+  let bestTrait = 'ยังไม่มีคะแนนโหวต';
+  scores.forEach((sc, i) => {
+    if (sc > maxVal) {
+      maxVal = sc;
+      bestTrait = `เด่นที่สุด: ${appData.questions[i].title} (${sc} โหวต)`;
+    }
+  });
+  document.getElementById('myTopTrait').textContent = bestTrait;
+  document.getElementById('myStatsResultBox').classList.remove('hidden');
+
+  const ctx = document.getElementById('myRadarChart').getContext('2d');
+  if (myRadarInstance) myRadarInstance.destroy();
+  myRadarInstance = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: appData.questions.map((_, i) => `ข้อ ${i + 1}`),
+      datasets: [{
+        label: `คะแนนโหวตของ ${st.nickname}`,
+        data: scores,
+        backgroundColor: 'rgba(79, 70, 229, 0.22)',
+        borderColor: '#4F46E5',
+        pointBackgroundColor: '#4F46E5',
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { r: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+
+  document.getElementById('myBreakdownList').innerHTML = appData.questions.map((q, i) => `
+    <div class="flex justify-between items-center bg-slate-50 dark:bg-slate-800 px-3 py-1.5 rounded-lg">
+      <span>${q.title}</span>
+      <span class="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 ml-2">${scores[i]} คะแนน</span>
+    </div>
+  `).join('');
+}
+
+// ================= QR Code Share =================
+function getSurveyUrl() {
+  return window.location.href.split('?')[0].split('#')[0];
+}
+
+function openPublicQrModal() {
+  const url = getSurveyUrl();
+  document.getElementById('publicQrUrlText').textContent = url;
+  document.getElementById('publicQrImg').src =
+    `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=10&data=${encodeURIComponent(url)}`;
+  document.getElementById('publicQrModal').classList.remove('hidden');
+}
+
+function closePublicQrModal() {
+  document.getElementById('publicQrModal').classList.add('hidden');
+}
+
+function copySurveyLink() {
+  navigator.clipboard.writeText(getSurveyUrl()).then(() => {
+    showToast('คัดลอกลิงก์เรียบร้อยแล้ว');
+  });
+}
+
+function escapeJs(str) {
+  return String(str).replace(/'/g, "\'");
+}
