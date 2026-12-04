@@ -1,1 +1,880 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>แบบสอบถามใครเอ่ย</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Prompt', sans-serif; background: #F1F5F9; }
+    .chip { transition: all 0.15s ease; user-select: none; }
+    .chip-active { background: #4F46E5; color: #FFFFFF; border-color: #4F46E5; transform: scale(1.03); }
+    .chip-none-active { background: #475569; color: #FFFFFF; border-color: #475569; }
+    .chip-disabled { opacity: 0.4; cursor: not-allowed; text-decoration: line-through; }
+    .tab-active { border-bottom: 2px solid #4F46E5; color: #4F46E5; font-weight: 600; }
+    @media print {
+      body * { visibility: hidden; }
+      #printArea, #printArea * { visibility: visible; }
+      #printArea { position: absolute; left: 0; top: 0; width: 100%; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800 pb-16">
 
+  <!-- Header -->
+  <header class="bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-bold leading-tight">แบบสอบถาม "ใครเอ่ย"</h1>
+        <p class="text-xs text-indigo-100">เลือกชื่อเพื่อนตามความรู้สึกจริง</p>
+      </div>
+      <button onclick="openAdminModal()" class="text-xs bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded-full backdrop-blur-sm transition">
+        📊 สำหรับครู
+      </button>
+    </div>
+    <div id="progressContainer" class="hidden bg-indigo-900/30 h-1.5 w-full">
+      <div id="progressBar" class="bg-emerald-400 h-1.5 transition-all duration-300" style="width: 0%"></div>
+    </div>
+  </header>
+
+  <main class="max-w-2xl mx-auto px-4 mt-5">
+    <!-- Loading -->
+    <div id="loadingBox" class="bg-white rounded-2xl shadow-sm p-10 text-center">
+      <div class="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-3"></div>
+      <p class="text-slate-500 text-sm">กำลังเชื่อมต่อ Supabase...</p>
+    </div>
+
+    <!-- Closed State -->
+    <section id="closedBox" class="hidden bg-white rounded-2xl shadow-sm p-8 text-center border border-slate-100">
+      <div class="text-4xl mb-3">🔒</div>
+      <h2 class="text-lg font-bold text-slate-800 mb-1">ขณะนี้ปิดรับคำตอบแล้ว</h2>
+      <p class="text-sm text-slate-500">กรุณาติดต่อครูผู้สอนหากต้องการเปิดระบบอีกครั้ง</p>
+    </section>
+
+    <!-- Step 1: เลือกชื่อ + กรอกชื่อเล่น -->
+    <section id="step1" class="hidden bg-white rounded-2xl shadow-sm p-6 border border-slate-100">
+      <h2 class="text-base font-semibold text-slate-800 mb-1">ข้อมูลผู้ตอบแบบสอบถาม</h2>
+      <p class="text-xs text-slate-500 mb-5">เลือกชื่อของคุณจากรายการ แล้วกรอกชื่อเล่น</p>
+
+      <div class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">เลือกชื่อ - นามสกุล <span class="text-rose-500">*</span></label>
+          <select id="studentSelect" onchange="onSelectStudent()" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white">
+            <option value="">-- กรุณาเลือกชื่อของคุณ --</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">ชื่อเล่นของคุณ <span class="text-rose-500">*</span></label>
+          <input id="nicknameInput" type="text" placeholder="พิมพ์ชื่อเล่น เช่น ปาย, หมิว, แก้ว" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+        </div>
+
+        <button onclick="startSurvey()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 rounded-xl shadow-sm transition mt-2">
+          เริ่มตอบแบบสอบถาม (15 ข้อ) →
+        </button>
+      </div>
+    </section>
+
+    <!-- Step 2: คำถาม 15 ข้อ -->
+    <section id="step2" class="hidden space-y-4">
+      <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-3.5 flex items-center justify-between text-xs text-indigo-800">
+        <div>
+          <span class="font-semibold" id="respondentLabel"></span>
+          <div class="text-indigo-600 mt-0.5" id="ruleHint"></div>
+        </div>
+        <div class="text-right">
+          <span id="answeredCount" class="font-bold text-indigo-700 text-sm">0 / 15</span>
+          <div class="text-[11px] text-indigo-500">ตอบแล้ว</div>
+        </div>
+      </div>
+
+      <div id="questionsList" class="space-y-4"></div>
+
+      <div class="pt-2 flex gap-3">
+        <button onclick="backToStep1()" class="px-4 py-3 rounded-xl border border-slate-300 bg-white text-slate-600 text-sm font-medium hover:bg-slate-50">
+          ← กลับ
+        </button>
+        <button id="submitBtn" onclick="submitForm()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl shadow-md transition">
+          ส่งแบบสอบถาม ✓
+        </button>
+      </div>
+    </section>
+
+    <!-- Step 3: ส่งสำเร็จ -->
+    <section id="step3" class="hidden bg-white rounded-2xl shadow-sm p-8 text-center border border-slate-100">
+      <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center text-3xl mx-auto mb-4">✓</div>
+      <h2 class="text-xl font-bold text-slate-800 mb-1">ส่งแบบสอบถามเรียบร้อย!</h2>
+      <p class="text-sm text-slate-500 mb-6">ข้อมูลของคุณถูกบันทึกลงฐานข้อมูลเรียบร้อยแล้ว</p>
+      <button onclick="location.reload()" class="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition">
+        กลับหน้าแรก
+      </button>
+    </section>
+  </main>
+
+  <!-- Admin Dashboard Modal -->
+  <div id="adminModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+      <div class="px-5 py-3.5 border-b flex items-center justify-between bg-slate-50 no-print">
+        <h3 class="font-bold text-slate-800">📊 ระบบจัดการและสรุปผล (สำหรับครู)</h3>
+        <button onclick="closeAdminModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+      </div>
+
+      <!-- PIN Gate -->
+      <div id="adminPinBox" class="p-8 text-center space-y-3">
+        <p class="text-sm text-slate-600">กรอกรหัสผ่านเพื่อเข้าใช้งาน (ค่าเริ่มต้น: 1234)</p>
+        <input id="adminPinInput" type="password" inputmode="numeric" onkeydown="if(event.key==='Enter') verifyAdminPin()" placeholder="รหัส PIN" class="w-48 text-center tracking-widest rounded-xl border border-slate-300 px-3 py-2 text-base outline-none focus:ring-2 focus:ring-indigo-500" />
+        <div>
+          <button onclick="verifyAdminPin()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-xl text-sm font-medium">เข้าสู่ระบบ</button>
+        </div>
+      </div>
+
+      <!-- Admin Content -->
+      <div id="adminContent" class="hidden flex-1 flex flex-col overflow-hidden">
+        <div class="flex border-b px-4 bg-white text-xs sm:text-sm no-print">
+          <button id="tabBtn_summary" onclick="switchAdminTab('summary')" class="px-4 py-2.5 text-slate-500 tab-active">📊 สรุปผล & กราฟ</button>
+          <button id="tabBtn_import" onclick="switchAdminTab('import')" class="px-4 py-2.5 text-slate-500">📥 นำเข้ารายชื่อ</button>
+          <button id="tabBtn_settings" onclick="switchAdminTab('settings')" class="px-4 py-2.5 text-slate-500">⚙️ ตั้งค่าระบบ</button>
+        </div>
+
+        <div class="p-5 overflow-y-auto flex-1 space-y-5 text-sm">
+          <!-- TAB 1: สรุปผล & กราฟ -->
+          <div id="tab_summary" class="space-y-5">
+            <div class="flex flex-wrap gap-2 justify-end no-print">
+              <button onclick="loadDashboard()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-medium">🔄 รีเฟรช</button>
+              <button onclick="exportSummaryExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ Export Excel</button>
+              <button onclick="window.print()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">🖨️ พิมพ์ / PDF</button>
+            </div>
+
+            <div id="printArea" class="space-y-5">
+              <div class="grid grid-cols-2 gap-3">
+                <div class="bg-indigo-50 rounded-xl p-3.5 text-center">
+                  <div class="text-xs text-indigo-600">ส่งแบบสอบถามแล้ว</div>
+                  <div id="statSubmitted" class="text-2xl font-bold text-indigo-700">-</div>
+                </div>
+                <div class="bg-amber-50 rounded-xl p-3.5 text-center">
+                  <div class="text-xs text-amber-600">ยังไม่ส่ง</div>
+                  <div id="statPending" class="text-2xl font-bold text-amber-700">-</div>
+                </div>
+              </div>
+
+              <div id="pendingBox" class="hidden bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+                <div class="font-semibold text-amber-800 text-xs mb-1">รายชื่อที่ยังไม่ส่ง:</div>
+                <div id="pendingList" class="text-xs text-amber-900 leading-relaxed"></div>
+              </div>
+
+              <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <h4 class="font-bold text-slate-800 text-xs mb-2">📈 กราฟคะแนนโหวตรวม (Top 10)</h4>
+                <div class="h-56"><canvas id="votesChart"></canvas></div>
+              </div>
+
+              <div>
+                <h4 class="font-bold text-slate-800 mb-2">🏆 อันดับ 1 ของแต่ละข้อ</h4>
+                <div id="topQuestionsList" class="space-y-1.5 text-xs"></div>
+              </div>
+
+              <div>
+                <h4 class="font-bold text-slate-800 mb-2">📋 ตารางคะแนนโหวตรวมทั้งหมด</h4>
+                <div class="overflow-x-auto border rounded-xl">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-100 text-slate-600">
+                      <tr>
+                        <th class="px-3 py-2">อันดับ</th>
+                        <th class="px-3 py-2">ชื่อเล่น</th>
+                        <th class="px-3 py-2 text-right">รวมโหวตทั้งหมด</th>
+                      </tr>
+                    </thead>
+                    <tbody id="leaderboardBody" class="divide-y"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: นำเข้ารายชื่อจากไฟล์ -->
+          <div id="tab_import" class="hidden space-y-4">
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <h4 class="font-bold text-slate-800 text-sm">📥 นำเข้ารายชื่อนักเรียน (.xlsx, .xls, .csv)</h4>
+                <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">
+                  ดาวน์โหลดไฟล์ตัวอย่าง
+                </button>
+              </div>
+              <p class="text-xs text-slate-500">
+                เรียงคอลัมน์ในไฟล์เป็น: <b>เลขที่ | ชื่อ-นามสกุล | ชื่อเล่น</b> (ช่องชื่อเล่นเว้นว่างไว้ได้)
+              </p>
+
+              <input id="studentFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleFileSelect(event)"
+                class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
+
+              <div id="importPreviewBox" class="hidden space-y-3 pt-3 border-t border-slate-200">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span id="importCountText" class="font-semibold text-emerald-700"></span>
+                  <select id="importMode" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white">
+                    <option value="append">เพิ่มต่อท้าย (ข้ามชื่อซ้ำอัตโนมัติ)</option>
+                    <option value="replace">แทนที่รายชื่อเดิมทั้งหมด</option>
+                  </select>
+                </div>
+                <div class="max-h-48 overflow-y-auto border rounded-lg bg-white">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-100 text-slate-600 sticky top-0">
+                      <tr>
+                        <th class="px-3 py-1.5">เลขที่</th>
+                        <th class="px-3 py-1.5">ชื่อ-นามสกุล</th>
+                        <th class="px-3 py-1.5">ชื่อเล่น</th>
+                      </tr>
+                    </thead>
+                    <tbody id="importPreviewBody" class="divide-y"></tbody>
+                  </table>
+                </div>
+                <button id="confirmImportBtn" type="button" onclick="confirmImportStudents()"
+                  class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-xs font-semibold transition">
+                  ยืนยันนำเข้ารายชื่อลง Supabase
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: ตั้งค่าระบบ -->
+          <div id="tab_settings" class="hidden space-y-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-4 text-xs sm:text-sm">
+              <label class="flex items-center justify-between cursor-pointer">
+                <div>
+                  <div class="font-semibold text-slate-800">เปิดรับคำตอบแบบสอบถาม</div>
+                  <div class="text-xs text-slate-500">หากปิด นักเรียนจะไม่สามารถส่งคำตอบได้</div>
+                </div>
+                <input id="set_isOpen" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+              </label>
+              <hr />
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-semibold text-slate-800">จำนวนเพื่อนที่เลือกได้สูงสุดต่อข้อ</div>
+                  <div class="text-xs text-slate-500">กำหนดได้ตั้งแต่ 1 ถึง 10 คน</div>
+                </div>
+                <input id="set_maxSelect" type="number" min="1" max="10" class="w-20 text-center rounded-lg border border-slate-300 px-2 py-1.5" />
+              </div>
+              <hr />
+              <label class="flex items-center justify-between cursor-pointer">
+                <div>
+                  <div class="font-semibold text-slate-800">อนุญาตให้โหวตตัวเองได้</div>
+                  <div class="text-xs text-slate-500">หากปิด ชื่อเล่นของตัวเองจะกดเลือกไม่ได้</div>
+                </div>
+                <input id="set_allowSelfVote" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+              </label>
+              <hr />
+              <label class="flex items-center justify-between cursor-pointer">
+                <div>
+                  <div class="font-semibold text-slate-800">อนุญาตให้ 1 คนส่งซ้ำได้</div>
+                  <div class="text-xs text-slate-500">หากปิด คนที่ส่งแล้วจะถูกซ่อนไม่ให้เลือกซ้ำ</div>
+                </div>
+                <input id="set_allowDuplicateSubmit" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+              </label>
+
+              <button id="saveSettingsBtn" onclick="saveAdminSettings()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition">
+                💾 บันทึกการตั้งค่า
+              </button>
+            </div>
+
+            <div class="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <div class="font-bold text-rose-800 text-xs sm:text-sm">ล้างคำตอบทั้งหมด (เริ่มรอบใหม่)</div>
+                <div class="text-xs text-rose-600">ลบคำตอบเดิมทั้งหมด (รายชื่อนักเรียนยังอยู่)</div>
+              </div>
+              <button onclick="handleResetResponses()" class="shrink-0 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
+                🗑️ ล้างคำตอบ
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Alert -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-xs px-4 py-2.5 rounded-full shadow-lg z-50"></div>
+
+  <script>
+    // ================= ตั้งค่าการเชื่อมต่อ Supabase =================
+    const SUPABASE_URL = 'https://YOUR-PROJECT-ID.supabase.co';
+    const SUPABASE_ANON_KEY = 'YOUR-ANON-PUBLIC-KEY';
+    const ADMIN_PIN = '1234'; // รหัสเข้าหน้า Dashboard สำหรับครู
+
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const QUESTIONS = [
+      '1. ใครเอ่ยชอบช่วยเหลือเพื่อน',
+      '2. ใครเอ่ยชอบทำงานกับเพื่อน',
+      '3. ใครเอ่ยชอบช่วยเหลือครู',
+      '4. ใครเอ่ยตรงต่อเวลา',
+      '5. ใครเอ่ยแต่งกายเรียบร้อย',
+      '6. ใครเอ่ยมีความรับผิดชอบ',
+      '7. ใครเอ่ยมีความกล้าหาญ',
+      '8. ใครเอ่ยพูดจาสุภาพ',
+      '9. ใครเอ่ยพูดจามีเหตุผล',
+      '10. ใครเอ่ยกล้าแสดงออก',
+      '11. ใครเอ่ยชอบแสดงความคิดเห็น',
+      '12. ใครเอ่ยเป็นคนอารมณ์เย็น',
+      '13. ใครเอ่ยไม่ล้อเลียนเพื่อน',
+      '14. ใครเอ่ยมีอารมณ์ขัน',
+      '15. ใครเอ่ยชอบแบ่งปันของให้เพื่อน'
+    ];
+
+    const DRAFT_KEY = 'who_is_it_supabase_draft_v1';
+    let appData = { students: [], nicknames: [], submittedNames: [], config: {} };
+    let dashboardCache = null;
+    let votesChartInstance = null;
+    let selectedStudent = null;
+    let userNickname = '';
+    let answers = QUESTIONS.map(() => []);
+    let parsedImportStudents = [];
+
+    // ================= โหลดข้อมูลเริ่มต้น =================
+    window.onload = async () => {
+      try {
+        const [stRes, respRes, setRes] = await Promise.all([
+          db.from('students').select('*').order('id', { ascending: true }),
+          db.from('responses').select('full_name'),
+          db.from('survey_settings').select('*').eq('id', 1).single()
+        ]);
+
+        if (stRes.error) throw stRes.error;
+        if (respRes.error) throw respRes.error;
+
+        const settings = setRes.data || { is_open: true, max_select: 3, allow_self_vote: false, allow_duplicate_submit: false };
+        const students = (stRes.data || []).map(s => ({
+          id: s.id,
+          no: s.no || '',
+          fullName: s.full_name,
+          nickname: s.nickname || ''
+        }));
+
+        // เรียงตามเลขที่ (ถ้าเป็นตัวเลข)
+        students.sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
+
+        const submittedNames = (respRes.data || []).map(r => r.full_name);
+        const nicknameSet = new Set();
+        students.forEach(s => { if (s.nickname) nicknameSet.add(s.nickname); });
+
+        appData = {
+          students,
+          nicknames: Array.from(nicknameSet),
+          submittedNames,
+          config: {
+            isOpen: settings.is_open,
+            maxSelect: settings.max_select,
+            allowSelfVote: settings.allow_self_vote,
+            allowDuplicateSubmit: settings.allow_duplicate_submit
+          }
+        };
+
+        initApp();
+      } catch (err) {
+        document.getElementById('loadingBox').innerHTML = `
+          <p class="text-rose-600 text-sm font-medium">เชื่อมต่อ Supabase ไม่สำเร็จ</p>
+          <p class="text-xs text-slate-500 mt-1">${err.message}</p>
+        `;
+      }
+    };
+
+    function initApp() {
+      document.getElementById('loadingBox').classList.add('hidden');
+      if (!appData.config.isOpen) {
+        document.getElementById('closedBox').classList.remove('hidden');
+        return;
+      }
+
+      const select = document.getElementById('studentSelect');
+      select.innerHTML = '<option value="">-- กรุณาเลือกชื่อของคุณ --</option>';
+      appData.students.forEach((s, idx) => {
+        const isDone = appData.submittedNames.includes(s.fullName);
+        const opt = document.createElement('option');
+        opt.value = idx;
+        opt.textContent = `${s.no ? 'เลขที่ ' + s.no + ' - ' : ''}${s.fullName}${isDone ? ' (ส่งแล้ว)' : ''}`;
+        if (isDone && !appData.config.allowDuplicateSubmit) opt.disabled = true;
+        select.appendChild(opt);
+      });
+
+      restoreDraft();
+      document.getElementById('step1').classList.remove('hidden');
+    }
+
+    function saveDraft() {
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({
+          fullName: selectedStudent ? selectedStudent.fullName : '',
+          nickname: userNickname,
+          answers
+        }));
+      } catch (e) {}
+    }
+
+    function restoreDraft() {
+      try {
+        const raw = localStorage.getItem(DRAFT_KEY);
+        if (!raw) return;
+        const draft = JSON.parse(raw);
+        const idx = appData.students.findIndex(s => s.fullName === draft.fullName);
+        if (idx !== -1 && (!appData.submittedNames.includes(draft.fullName) || appData.config.allowDuplicateSubmit)) {
+          document.getElementById('studentSelect').value = idx;
+          selectedStudent = appData.students[idx];
+          document.getElementById('nicknameInput').value = draft.nickname || selectedStudent.nickname || '';
+          if (Array.isArray(draft.answers) && draft.answers.length === QUESTIONS.length) {
+            answers = draft.answers;
+          }
+        }
+      } catch (e) {}
+    }
+
+    function onSelectStudent() {
+      const idx = document.getElementById('studentSelect').value;
+      if (idx === '') {
+        selectedStudent = null;
+        document.getElementById('nicknameInput').value = '';
+        return;
+      }
+      selectedStudent = appData.students[Number(idx)];
+      document.getElementById('nicknameInput').value = selectedStudent.nickname || '';
+    }
+
+    function startSurvey() {
+      if (!selectedStudent) return showToast('กรุณาเลือกชื่อของคุณก่อน');
+      userNickname = document.getElementById('nicknameInput').value.trim();
+      if (!userNickname) return showToast('กรุณากรอกชื่อเล่นของคุณ');
+
+      saveDraft();
+      document.getElementById('respondentLabel').textContent =
+        `${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${selectedStudent.fullName} (${userNickname})`;
+      document.getElementById('ruleHint').textContent =
+        `เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+        (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้');
+
+      renderQuestions();
+      document.getElementById('step1').classList.add('hidden');
+      document.getElementById('step2').classList.remove('hidden');
+      document.getElementById('progressContainer').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function backToStep1() {
+      document.getElementById('step2').classList.add('hidden');
+      document.getElementById('progressContainer').classList.add('hidden');
+      document.getElementById('step1').classList.remove('hidden');
+    }
+
+    function renderQuestions() {
+      const container = document.getElementById('questionsList');
+      container.innerHTML = '';
+
+      QUESTIONS.forEach((qText, qIdx) => {
+        const card = document.createElement('div');
+        card.id = `qCard_${qIdx}`;
+        card.className = 'bg-white rounded-2xl shadow-sm p-4 border border-slate-200 transition';
+
+        let chipsHtml = '';
+        appData.nicknames.forEach(nick => {
+          const isSelf = !appData.config.allowSelfVote && nick === userNickname;
+          const isSelected = answers[qIdx].includes(nick);
+          const cls = isSelf ? 'chip-disabled bg-slate-100 text-slate-400 border-slate-200'
+            : isSelected ? 'chip-active' : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200';
+          chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(nick)}')"`}
+            class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${nick}</button>`;
+        });
+
+        const noneActive = answers[qIdx].includes('ไม่มี');
+        chipsHtml += `<button type="button" onclick="toggleNone(${qIdx})"
+          class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${noneActive ? 'chip-none-active' : 'bg-white hover:bg-slate-100 text-slate-500 border-slate-300'}">ไม่มี</button>`;
+
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-3">
+            <h3 class="text-sm font-semibold text-slate-800">${qText}</h3>
+            <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${answers[qIdx].length ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}">
+              ${answers[qIdx].length ? (noneActive ? 'ไม่มี' : answers[qIdx].length + '/' + appData.config.maxSelect) : 'ยังไม่เลือก'}
+            </span>
+          </div>
+          <div class="flex flex-wrap gap-2">${chipsHtml}</div>
+        `;
+        container.appendChild(card);
+      });
+      updateProgress();
+    }
+
+    function togglePick(qIdx, nick) {
+      let arr = answers[qIdx].filter(x => x !== 'ไม่มี');
+      if (arr.includes(nick)) {
+        arr = arr.filter(x => x !== nick);
+      } else {
+        if (arr.length >= appData.config.maxSelect) {
+          showToast(`ข้อนี้เลือกได้สูงสุด ${appData.config.maxSelect} คน`);
+          return;
+        }
+        arr.push(nick);
+      }
+      answers[qIdx] = arr;
+      saveDraft();
+      renderQuestions();
+    }
+
+    function toggleNone(qIdx) {
+      answers[qIdx] = answers[qIdx].includes('ไม่มี') ? [] : ['ไม่มี'];
+      saveDraft();
+      renderQuestions();
+    }
+
+    function updateProgress() {
+      const done = answers.filter(a => a.length > 0).length;
+      document.getElementById('answeredCount').textContent = `${done} / ${QUESTIONS.length}`;
+      document.getElementById('progressBar').style.width = `${(done / QUESTIONS.length) * 100}%`;
+    }
+
+    async function submitForm() {
+      const missingIdx = answers.findIndex(a => a.length === 0);
+      if (missingIdx !== -1) {
+        const el = document.getElementById(`qCard_${missingIdx}`);
+        el.classList.add('ring-2', 'ring-rose-500');
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showToast(`กรุณาตอบข้อที่ ${missingIdx + 1} ให้ครบก่อนส่ง`);
+        return;
+      }
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึกข้อมูล...';
+
+      try {
+        // เช็กการส่งซ้ำอีกครั้งจากฐานข้อมูล
+        if (!appData.config.allowDuplicateSubmit) {
+          const { data: exist } = await db.from('responses').select('id').eq('full_name', selectedStudent.fullName).limit(1);
+          if (exist && exist.length > 0) {
+            showToast('รายชื่อนี้ได้ส่งแบบสอบถามไปแล้ว');
+            btn.disabled = false;
+            btn.textContent = 'ส่งแบบสอบถาม ✓';
+            return;
+          }
+        }
+
+        // ถ้าในตาราง students ยังไม่มีชื่อเล่น ให้ช่วยอัปเดตให้
+        if (!selectedStudent.nickname && userNickname) {
+          await db.from('students').update({ nickname: userNickname }).eq('id', selectedStudent.id);
+        }
+
+        const { error } = await db.from('responses').insert([{
+          no: selectedStudent.no,
+          full_name: selectedStudent.fullName,
+          nickname: userNickname,
+          answers: answers
+        }]);
+
+        if (error) throw error;
+
+        localStorage.removeItem(DRAFT_KEY);
+        document.getElementById('step2').classList.add('hidden');
+        document.getElementById('progressContainer').classList.add('hidden');
+        document.getElementById('step3').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        showToast('ส่งไม่สำเร็จ: ' + err.message);
+        btn.disabled = false;
+        btn.textContent = 'ส่งแบบสอบถาม ✓';
+      }
+    }
+
+    // ================= Admin Dashboard =================
+    function openAdminModal() {
+      document.getElementById('adminModal').classList.remove('hidden');
+      document.getElementById('adminPinInput').focus();
+    }
+
+    function closeAdminModal() {
+      document.getElementById('adminModal').classList.add('hidden');
+    }
+
+    function switchAdminTab(tab) {
+      ['summary', 'import', 'settings'].forEach(t => {
+        document.getElementById('tab_' + t).classList.toggle('hidden', t !== tab);
+        document.getElementById('tabBtn_' + t).classList.toggle('tab-active', t === tab);
+      });
+    }
+
+    function verifyAdminPin() {
+      if (document.getElementById('adminPinInput').value !== ADMIN_PIN) {
+        return showToast('รหัสผ่านไม่ถูกต้อง');
+      }
+      document.getElementById('adminPinBox').classList.add('hidden');
+      document.getElementById('adminContent').classList.remove('hidden');
+      loadDashboard();
+    }
+
+    async function loadDashboard() {
+      try {
+        const [stRes, respRes, setRes] = await Promise.all([
+          db.from('students').select('*'),
+          db.from('responses').select('*'),
+          db.from('survey_settings').select('*').eq('id', 1).single()
+        ]);
+
+        const students = (stRes.data || []).sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
+        const responses = respRes.data || [];
+        const settings = setRes.data || { is_open: true, max_select: 3, allow_self_vote: false, allow_duplicate_submit: false };
+
+        const submittedSet = new Set(responses.map(r => r.full_name));
+        const notSubmitted = students.filter(s => !submittedSet.has(s.full_name));
+
+        // คำนวณคะแนนโหวต
+        const counts = {};
+        const initNick = (nick) => {
+          if (!nick || nick === 'ไม่มี') return;
+          if (!counts[nick]) counts[nick] = new Array(QUESTIONS.length).fill(0);
+        };
+        students.forEach(s => initNick((s.nickname || '').trim()));
+
+        responses.forEach(r => {
+          const ansArr = Array.isArray(r.answers) ? r.answers : [];
+          ansArr.forEach((picks, qIdx) => {
+            if (!Array.isArray(picks)) return;
+            picks.forEach(nick => {
+              if (!nick || nick === 'ไม่มี') return;
+              initNick(nick);
+              counts[nick][qIdx] += 1;
+            });
+          });
+        });
+
+        const leaderboard = Object.keys(counts).map(nick => ({
+          nickname: nick,
+          scores: counts[nick],
+          total: counts[nick].reduce((a, b) => a + b, 0)
+        })).sort((a, b) => b.total - a.total);
+
+        const topByQuestion = QUESTIONS.map((qTitle, qIdx) => {
+          let maxScore = 0;
+          let winners = [];
+          leaderboard.forEach(row => {
+            const sc = row.scores[qIdx];
+            if (sc > maxScore) { maxScore = sc; winners = [row.nickname]; }
+            else if (sc === maxScore && sc > 0) { winners.push(row.nickname); }
+          });
+          return { question: qTitle, winners: maxScore > 0 ? winners.join(', ') : '-', score: maxScore };
+        });
+
+        dashboardCache = { leaderboard, topByQuestion };
+
+        // อัปเดต UI
+        document.getElementById('statSubmitted').textContent = `${submittedSet.size} / ${students.length}`;
+        document.getElementById('statPending').textContent = notSubmitted.length;
+
+        if (notSubmitted.length > 0) {
+          document.getElementById('pendingBox').classList.remove('hidden');
+          document.getElementById('pendingList').textContent =
+            notSubmitted.map(s => `${s.no ? s.no + '.' : ''}${s.full_name}${s.nickname ? ' (' + s.nickname + ')' : ''}`).join(', ');
+        } else {
+          document.getElementById('pendingBox').classList.add('hidden');
+        }
+
+        document.getElementById('topQuestionsList').innerHTML = topByQuestion.map(item => `
+          <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
+            <span class="text-slate-700">${item.question}</span>
+            <span class="font-semibold text-indigo-700 shrink-0 ml-2">${item.winners} (${item.score})</span>
+          </div>
+        `).join('');
+
+        document.getElementById('leaderboardBody').innerHTML = leaderboard.map((row, i) => `
+          <tr>
+            <td class="px-3 py-2 text-slate-500">${i + 1}</td>
+            <td class="px-3 py-2 font-medium text-slate-800">${row.nickname}</td>
+            <td class="px-3 py-2 text-right font-bold text-indigo-600">${row.total}</td>
+          </tr>
+        `).join('');
+
+        renderChart(leaderboard.slice(0, 10));
+
+        document.getElementById('set_isOpen').checked = settings.is_open;
+        document.getElementById('set_maxSelect').value = settings.max_select;
+        document.getElementById('set_allowSelfVote').checked = settings.allow_self_vote;
+        document.getElementById('set_allowDuplicateSubmit').checked = settings.allow_duplicate_submit;
+      } catch (err) {
+        showToast('โหลดข้อมูลไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    function renderChart(topData) {
+      const ctx = document.getElementById('votesChart').getContext('2d');
+      if (votesChartInstance) votesChartInstance.destroy();
+      votesChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: topData.map(d => d.nickname),
+          datasets: [{
+            label: 'คะแนนโหวตรวม',
+            data: topData.map(d => d.total),
+            backgroundColor: '#4F46E5',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+    }
+
+    function exportSummaryExcel() {
+      if (!dashboardCache) return;
+      const headers = ['อันดับ', 'ชื่อเล่น'].concat(QUESTIONS.map((_, i) => 'ข้อ ' + (i + 1))).concat(['รวมโหวตทั้งหมด']);
+      const rows = dashboardCache.leaderboard.map((r, i) => [i + 1, r.nickname].concat(r.scores).concat([r.total]));
+      const ws = XLSX.utils.aoa_to_sheet([headers].concat(rows));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'สรุปผลคะแนน');
+      XLSX.writeFile(wb, 'สรุปผลแบบสอบถามใครเอ่ย.xlsx');
+    }
+
+    // ================= นำเข้ารายชื่อจากไฟล์ =================
+    function handleFileSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+          let startIdx = 0;
+          if (rows.length > 0 && (rows[0].join(' ').includes('ชื่อ') || rows[0].join(' ').includes('เลขที่'))) {
+            startIdx = 1;
+          }
+
+          parsedImportStudents = [];
+          for (let i = startIdx; i < rows.length; i++) {
+            const r = rows[i];
+            if (!r || r.length === 0) continue;
+            const no = String(r[0] || '').trim();
+            const full_name = String(r[1] || '').trim();
+            const nickname = String(r[2] || '').trim();
+            if (full_name) parsedImportStudents.push({ no, full_name, nickname });
+          }
+
+          if (parsedImportStudents.length === 0) {
+            showToast('ไม่พบรายชื่อในไฟล์ กรุณาตรวจสอบรูปแบบคอลัมน์');
+            return;
+          }
+
+          document.getElementById('importCountText').textContent = `พบรายชื่อทั้งหมด ${parsedImportStudents.length} คน`;
+          document.getElementById('importPreviewBody').innerHTML = parsedImportStudents
+            .slice(0, 50)
+            .map(s => `
+              <tr>
+                <td class="px-3 py-1.5 text-slate-500">${s.no || '-'}</td>
+                <td class="px-3 py-1.5 font-medium">${s.full_name}</td>
+                <td class="px-3 py-1.5 text-slate-600">${s.nickname || '-'}</td>
+              </tr>
+            `).join('');
+          document.getElementById('importPreviewBox').classList.remove('hidden');
+        } catch (err) {
+          showToast('อ่านไฟล์ไม่สำเร็จ: ' + err.message);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function confirmImportStudents() {
+      const mode = document.getElementById('importMode').value;
+      const btn = document.getElementById('confirmImportBtn');
+      if (mode === 'replace' && !confirm('ยืนยันการลบรายชื่อเดิมทั้งหมดแล้วแทนที่ด้วยไฟล์ใหม่?')) return;
+
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก...';
+
+      try {
+        if (mode === 'replace') {
+          const { error: delErr } = await db.from('students').delete().neq('id', 0);
+          if (delErr) throw delErr;
+        }
+
+        const { error: upErr } = await db
+          .from('students')
+          .upsert(parsedImportStudents, { onConflict: 'full_name', ignoreDuplicates: mode === 'append' });
+
+        if (upErr) throw upErr;
+
+        showToast(`นำเข้ารายชื่อเรียบร้อย (${parsedImportStudents.length} รายการ)`);
+        document.getElementById('studentFileInput').value = '';
+        document.getElementById('importPreviewBox').classList.add('hidden');
+        parsedImportStudents = [];
+        loadDashboard();
+      } catch (err) {
+        showToast('ผิดพลาด: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'ยืนยันนำเข้ารายชื่อลง Supabase';
+      }
+    }
+
+    function downloadTemplate() {
+      const csvContent = '\uFEFFเลขที่,ชื่อ-นามสกุล,ชื่อเล่น\n1,นายสมชาย ใจดี,ชาย\n2,นางสาวสมหญิง รักเรียน,หญิง\n';
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ตัวอย่างรายชื่อนักเรียน.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ================= ตั้งค่าระบบ & รีเซ็ต =================
+    async function saveAdminSettings() {
+      const btn = document.getElementById('saveSettingsBtn');
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึก...';
+
+      try {
+        const { error } = await db.from('survey_settings').upsert({
+          id: 1,
+          is_open: document.getElementById('set_isOpen').checked,
+          max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
+          allow_self_vote: document.getElementById('set_allowSelfVote').checked,
+          allow_duplicate_submit: document.getElementById('set_allowDuplicateSubmit').checked
+        });
+        if (error) throw error;
+        showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว');
+      } catch (err) {
+        showToast('ผิดพลาด: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '💾 บันทึกการตั้งค่า';
+      }
+    }
+
+    async function handleResetResponses() {
+      if (!confirm('ยืนยันการล้างคำตอบทั้งหมด? ข้อมูลคำตอบเดิมจะหายถาวร')) return;
+      try {
+        const { error } = await db.from('responses').delete().neq('id', 0);
+        if (error) throw error;
+        showToast('ล้างคำตอบทั้งหมดเรียบร้อยแล้ว');
+        loadDashboard();
+      } catch (err) {
+        showToast('ผิดพลาด: ' + err.message);
+      }
+    }
+
+    function escapeJs(str) {
+      return String(str).replace(/'/g, "\\'");
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+  </script>
+</body>
+</html>
