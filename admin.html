@@ -413,6 +413,25 @@
             <input id="set_useNickname" type="checkbox" class="w-5 h-5 accent-indigo-600" />
           </label>
           <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">เปิดให้นักเรียนดูปุ่ม "🏅 ผลของฉัน"</div>
+              <div class="text-xs text-slate-500">ปิดซ่อนคะแนนไว้ก่อนระหว่างโหวต แล้วค่อยกดเปิดพร้อมกันตอนเฉลย</div>
+            </div>
+            <input id="set_allowMyStats" type="checkbox" class="w-5 h-5 accent-indigo-600" />
+          </label>
+          <hr class="dark:border-slate-700" />
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-semibold">⏳ ตั้งเวลาปิดรับคำตอบอัตโนมัติ (Auto-Close Timer)</div>
+              <div class="text-xs text-slate-500">กำหนดวัน-เวลาปิดล่วงหน้า ฝั่งนักเรียนจะมีแถบนับถอยหลังสดๆ และล็อกฟอร์มเองเมื่อหมดเวลา</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <input id="set_closeAt" type="datetime-local" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800" />
+              <button type="button" onclick="document.getElementById('set_closeAt').value=''" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700">ล้าง</button>
+            </div>
+          </div>
+          <hr class="dark:border-slate-700" />
           <div class="flex items-center justify-between">
             <div>
               <div class="font-semibold">จำนวนเพื่อนที่เลือกได้สูงสุดต่อข้อ</div>

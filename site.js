@@ -20,6 +20,7 @@ let answers = [];
 let myRadarInstance = null;
 let siteRealtimeChannel = null;
 let siteSyncTimer = null;
+let autoCloseInterval = null;
 
 // แยกคำนำหน้าและชื่อ-สกุลให้สวยงาม
 function getFullDisplayName(student) {
@@ -71,6 +72,75 @@ function applyNicknameModeUI() {
       hintEl.textContent = 'เลือกชื่อของคุณจากรายการ แล้วกดเริ่มตอบแบบสอบถาม';
     }
   }
+
+  // 1. สวิตช์เปิด-ปิดปุ่ม "🏅 ผลของฉัน" แบบเรียลไทม์
+  const allowStats = appData.config.allowMyStats !== false;
+  document.querySelectorAll('.my-stats-trigger').forEach(el => {
+    el.classList.toggle('hidden', !allowStats);
+  });
+  if (!allowStats) {
+    closeMyStatsModal();
+  }
+}
+
+// 3. ตั้งเวลาปิดรับคำตอบอัตโนมัติ (Auto-Close Timer)
+function isSurveyOpenNow() {
+  if (!appData.config.isOpen) return false;
+  if (appData.config.closeAt) {
+    const closeMs = new Date(appData.config.closeAt).getTime();
+    if (!isNaN(closeMs) && Date.now() >= closeMs) return false;
+  }
+  return true;
+}
+
+function updateAutoCloseUI() {
+  const banner = document.getElementById('autoCloseBanner');
+  const cdEl = document.getElementById('autoCloseCountdown');
+  if (!banner || !cdEl) return;
+
+  if (!appData.config.isOpen || !appData.config.closeAt) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const closeMs = new Date(appData.config.closeAt).getTime();
+  if (isNaN(closeMs)) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const diff = closeMs - Date.now();
+  if (diff <= 0) {
+    banner.classList.add('hidden');
+    const onStep3 = !document.getElementById('step3').classList.contains('hidden');
+    if (!onStep3) {
+      document.getElementById('step1').classList.add('hidden');
+      document.getElementById('step2').classList.add('hidden');
+      document.getElementById('progressContainer').classList.add('hidden');
+      document.getElementById('closedBox').classList.remove('hidden');
+      const reasonEl = document.getElementById('closedReasonText');
+      if (reasonEl) reasonEl.textContent = 'หมดเวลาการทำแบบสอบถามแล้ว (ระบบปิดรับคำตอบอัตโนมัติ)';
+    }
+    return;
+  }
+
+  const totalSec = Math.floor(diff / 1000);
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const parts = [];
+  if (d > 0) parts.push(`${d} วัน`);
+  if (h > 0 || d > 0) parts.push(`${String(h).padStart(2, '0')} ชม.`);
+  parts.push(`${String(m).padStart(2, '0')} นาที ${String(s).padStart(2, '0')} วิ`);
+  cdEl.textContent = parts.join(' ');
+  banner.classList.remove('hidden');
+}
+
+function startAutoCloseTimer() {
+  if (autoCloseInterval) clearInterval(autoCloseInterval);
+  updateAutoCloseUI();
+  autoCloseInterval = setInterval(updateAutoCloseUI, 1000);
 }
 
 function mapStudentRow(s) {
@@ -173,7 +243,9 @@ async function fetchAllSurveyData(isInitial = false) {
       allowDuplicateSubmit: Boolean(settings.allow_duplicate_submit),
       requireStudentPin: Boolean(settings.require_student_pin),
       preventSameVoteAll: Boolean(settings.prevent_same_vote_all),
-      useNickname: settings.use_nickname !== false
+      useNickname: settings.use_nickname !== false,
+      allowMyStats: settings.allow_my_stats !== false,
+      closeAt: settings.close_at || null
     }
   };
 
@@ -226,14 +298,14 @@ async function handleRealtimeUpdate(sourceTable) {
     populateMyStatsStudents(true);
 
     // 1. ตรวจสอบการเปิด/ปิดระบบแบบเรียลไทม์
-    if (!appData.config.isOpen && !onStep3) {
+    if (!isSurveyOpenNow() && !onStep3) {
       document.getElementById('step1').classList.add('hidden');
       document.getElementById('step2').classList.add('hidden');
       document.getElementById('progressContainer').classList.add('hidden');
       document.getElementById('closedBox').classList.remove('hidden');
       if (onStep1 || onStep2) showToast('ครูได้ปิดรับคำตอบแบบสอบถามแล้ว', true);
       return;
-    } else if (appData.config.isOpen && onClosed) {
+    } else if (isSurveyOpenNow() && onClosed) {
       document.getElementById('closedBox').classList.add('hidden');
       setupClassroomDropdown();
       renderStudentDropdown(prevSelectedId, prevNickInput);
@@ -244,6 +316,7 @@ async function handleRealtimeUpdate(sourceTable) {
 
     document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
     applyNicknameModeUI();
+    updateAutoCloseUI();
 
     // 2. อัปเดตหน้า Step 1 (Dropdown + ตัวเลขส่งแล้ว) โดยรักษาค่าที่กำลังเลือกอยู่
     if (onStep1) {
@@ -305,13 +378,19 @@ function initApp() {
   document.getElementById('loadingBox').classList.add('hidden');
   populateMyStatsStudents();
 
-  if (!appData.config.isOpen) {
+  applyNicknameModeUI();
+  startAutoCloseTimer();
+
+  if (!isSurveyOpenNow()) {
     document.getElementById('closedBox').classList.remove('hidden');
+    const reasonEl = document.getElementById('closedReasonText');
+    if (reasonEl && appData.config.isOpen && appData.config.closeAt) {
+      reasonEl.textContent = 'หมดเวลาการทำแบบสอบถามแล้ว (ระบบปิดรับคำตอบอัตโนมัติ)';
+    }
     return;
   }
 
   document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
-  applyNicknameModeUI();
   setupClassroomDropdown();
   renderStudentDropdown();
   restoreDraft();
@@ -577,6 +656,10 @@ function updateProgress() {
 }
 
 async function submitForm() {
+  if (!isSurveyOpenNow()) {
+    updateAutoCloseUI();
+    return showToast('หมดเวลาการทำแบบสอบถามแล้ว ไม่สามารถส่งคำตอบได้', true);
+  }
   const missingIdx = answers.findIndex(a => a.length === 0);
   if (missingIdx !== -1) {
     const el = document.getElementById(`qCard_${missingIdx}`);
@@ -664,6 +747,9 @@ function populateMyStatsStudents(preserveSelection = false) {
 }
 
 function openMyStatsModal() {
+  if (appData.config.allowMyStats === false) {
+    return showToast('ครูยังไม่เปิดให้ดูผลคะแนนในขณะนี้', true);
+  }
   document.getElementById('myStatsPinInput').classList.toggle('hidden', !appData.config.requireStudentPin);
   document.getElementById('myStatsModal').classList.remove('hidden');
 }

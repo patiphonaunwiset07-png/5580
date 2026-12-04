@@ -24,7 +24,7 @@
         <p id="siteSubtitle" class="text-xs text-indigo-100 truncate">เลือกชื่อเพื่อนตามความรู้สึกจริง</p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
-        <button onclick="openMyStatsModal()" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-full backdrop-blur-sm transition" title="ดูผลคะแนนของฉัน">
+        <button onclick="openMyStatsModal()" class="my-stats-trigger text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-full backdrop-blur-sm transition" title="ดูผลคะแนนของฉัน">
           🏅 ผลของฉัน
         </button>
         <button onclick="openPublicQrModal()" class="text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-full backdrop-blur-sm transition" title="แชร์ QR Code">
@@ -45,6 +45,12 @@
 
   <main class="max-w-2xl mx-auto px-4 mt-5">
     <!-- Loading -->
+    <!-- แถบนับถอยหลังปิดระบบอัตโนมัติ -->
+    <div id="autoCloseBanner" class="hidden mb-4 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-2">
+      <span class="font-medium">⏳ แบบสอบถามจะปิดรับคำตอบอัตโนมัติในอีก:</span>
+      <span id="autoCloseCountdown" class="font-bold font-mono text-amber-700 dark:text-amber-300"></span>
+    </div>
+
     <div id="loadingBox" class="card-surface rounded-2xl shadow-sm p-10 text-center border">
       <div class="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-3"></div>
       <p class="text-slate-500 dark:text-slate-400 text-sm">กำลังโหลดข้อมูล...</p>
@@ -54,8 +60,8 @@
     <section id="closedBox" class="hidden card-surface rounded-2xl shadow-sm p-8 text-center border">
       <div class="text-4xl mb-3">🔒</div>
       <h2 class="text-lg font-bold mb-1">ขณะนี้ปิดรับคำตอบแล้ว</h2>
-      <p class="text-sm text-slate-500 dark:text-slate-400 mb-5">กรุณาติดต่อครูผู้สอนหากต้องการเปิดระบบอีกครั้ง</p>
-      <button onclick="openMyStatsModal()" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold">
+      <p id="closedReasonText" class="text-sm text-slate-500 dark:text-slate-400 mb-5">กรุณาติดต่อครูผู้สอนหากต้องการเปิดระบบอีกครั้ง</p>
+      <button onclick="openMyStatsModal()" class="my-stats-trigger px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold">
         🏅 ดูผลโหวตของฉัน
       </button>
     </section>
@@ -140,7 +146,7 @@
         <button onclick="location.reload()" class="px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-medium transition">
           กลับหน้าแรก
         </button>
-        <button onclick="openMyStatsModal()" class="px-5 py-2.5 rounded-xl bg-amber-100 text-amber-800 text-sm font-medium transition">
+        <button onclick="openMyStatsModal()" class="my-stats-trigger px-5 py-2.5 rounded-xl bg-amber-100 text-amber-800 text-sm font-medium transition">
           🏅 ดูผลโหวตของฉัน
         </button>
         <button onclick="openPublicQrModal()" class="px-5 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 text-sm font-medium transition">

@@ -300,6 +300,22 @@ async function loadDashboard(isRealtime = false) {
       document.getElementById('set_isOpen').checked = Boolean(settings.is_open);
       const useNickEl = document.getElementById('set_useNickname');
       if (useNickEl) useNickEl.checked = settings.use_nickname !== false;
+      const allowStatsEl = document.getElementById('set_allowMyStats');
+      if (allowStatsEl) allowStatsEl.checked = settings.allow_my_stats !== false;
+      const closeAtEl = document.getElementById('set_closeAt');
+      if (closeAtEl) {
+        if (settings.close_at) {
+          const d = new Date(settings.close_at);
+          if (!isNaN(d.getTime())) {
+            const pad = n => String(n).padStart(2, '0');
+            closeAtEl.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+          } else {
+            closeAtEl.value = '';
+          }
+        } else {
+          closeAtEl.value = '';
+        }
+      }
       document.getElementById('set_maxSelect').value = settings.max_select || 3;
       document.getElementById('set_requireStudentPin').checked = Boolean(settings.require_student_pin);
       document.getElementById('set_preventSameVoteAll').checked = Boolean(settings.prevent_same_vote_all);
@@ -1307,6 +1323,8 @@ async function saveAdminSettings() {
       site_subtitle: document.getElementById('set_siteSubtitle').value.trim(),
       is_open: document.getElementById('set_isOpen').checked,
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
+      allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
+      close_at: document.getElementById('set_closeAt')?.value ? new Date(document.getElementById('set_closeAt').value).toISOString() : null,
       max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
       require_student_pin: document.getElementById('set_requireStudentPin').checked,
       prevent_same_vote_all: document.getElementById('set_preventSameVoteAll').checked,
