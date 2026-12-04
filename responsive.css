@@ -47,6 +47,23 @@
     height: 100%;
     background: #FFFFFF !important;
   }
+  body.printing-pins #printArea,
+  body.printing-pins #printArea *,
+  body.printing-pins #certPrintArea,
+  body.printing-pins #certPrintArea * {
+    visibility: hidden !important;
+  }
+  body.printing-pins #pinPrintArea,
+  body.printing-pins #pinPrintArea * {
+    visibility: visible !important;
+  }
+  body.printing-pins #pinPrintArea {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #FFFFFF !important;
+  }
   .no-print {
     display: none !important;
   }

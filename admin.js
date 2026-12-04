@@ -480,6 +480,7 @@ function copyPendingForLine() {
 }
 
 let currentDisplayedStudents = [];
+let selectedStudentIds = new Set();
 
 function getRoomBadgeColor(roomName) {
   const palette = [
@@ -500,6 +501,7 @@ function selectRoomFromPill(room) {
   const roomFilterEl = document.getElementById('adminClassroomFilter');
   if (roomFilterEl) {
     roomFilterEl.value = room;
+    selectedStudentIds.clear();
     loadDashboard();
   }
 }
@@ -544,6 +546,77 @@ function renderRoomPills() {
   }
 }
 
+function updateSelectionUI() {
+  const displayedIds = new Set(currentDisplayedStudents.map(s => s.id));
+  // กรองเอาเฉพาะ ID ที่ยังอยู่ในตารางปัจจุบัน
+  selectedStudentIds.forEach(id => {
+    if (!displayedIds.has(id)) selectedStudentIds.delete(id);
+  });
+
+  const count = selectedStudentIds.size;
+  const countEl = document.getElementById('selectedStudentsCount');
+  if (countEl) countEl.textContent = count;
+
+  const clearBtn = document.getElementById('clearSelectionBtn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', count === 0);
+
+  const selectAllChk = document.getElementById('selectAllStudentsChk');
+  if (selectAllChk) {
+    selectAllChk.checked = currentDisplayedStudents.length > 0 && count === currentDisplayedStudents.length;
+    selectAllChk.indeterminate = count > 0 && count < currentDisplayedStudents.length;
+  }
+
+  // ซิงก์สถานะ checkbox หัวข้อแต่ละห้อง
+  document.querySelectorAll('.room-select-chk').forEach(chk => {
+    const room = chk.getAttribute('data-room');
+    const roomStudents = currentDisplayedStudents.filter(s => (s.classroom || 'ทั่วไป') === room);
+    const checkedCount = roomStudents.filter(s => selectedStudentIds.has(s.id)).length;
+    chk.checked = roomStudents.length > 0 && checkedCount === roomStudents.length;
+    chk.indeterminate = checkedCount > 0 && checkedCount < roomStudents.length;
+  });
+}
+
+function toggleStudentSelection(id, isChecked) {
+  if (isChecked) selectedStudentIds.add(id);
+  else selectedStudentIds.delete(id);
+  const row = document.getElementById(`stRow_${id}`);
+  if (row) row.classList.toggle('bg-indigo-50/70', isChecked);
+  updateSelectionUI();
+}
+
+function toggleSelectAllStudents(isChecked) {
+  if (isChecked) {
+    currentDisplayedStudents.forEach(s => selectedStudentIds.add(s.id));
+  } else {
+    selectedStudentIds.clear();
+  }
+  document.querySelectorAll('.student-row-chk').forEach(chk => {
+    chk.checked = isChecked;
+    const row = chk.closest('tr');
+    if (row) row.classList.toggle('bg-indigo-50/70', isChecked);
+  });
+  updateSelectionUI();
+}
+
+function toggleSelectRoomStudents(room, isChecked) {
+  const roomStudents = currentDisplayedStudents.filter(s => (s.classroom || 'ทั่วไป') === room);
+  roomStudents.forEach(s => {
+    if (isChecked) selectedStudentIds.add(s.id);
+    else selectedStudentIds.delete(s.id);
+    const chk = document.querySelector(`.student-row-chk[value="${s.id}"]`);
+    if (chk) {
+      chk.checked = isChecked;
+      const row = chk.closest('tr');
+      if (row) row.classList.toggle('bg-indigo-50/70', isChecked);
+    }
+  });
+  updateSelectionUI();
+}
+
+function clearStudentSelection() {
+  toggleSelectAllStudents(false);
+}
+
 function renderStudentsManageTable(students) {
   const sorted = [...(students || [])].sort((a, b) => {
     const rA = a.classroom || 'ทั่วไป';
@@ -570,20 +643,42 @@ function renderStudentsManageTable(students) {
       const badgeCls = getRoomBadgeColor(room);
       rowsHtml.push(`
         <tr class="bg-slate-100/95 dark:bg-slate-800/95 border-y-2 border-indigo-200 dark:border-indigo-900">
+          <td class="px-2.5 py-2 text-center">
+            <input type="checkbox" class="room-select-chk w-4 h-4 accent-indigo-600 cursor-pointer" data-room="${escapeHtml(room)}"
+              onchange="toggleSelectRoomStudents('${escapeJs(room)}', this.checked)" title="เลือกนักเรียนทั้งหมดในชั้น ${escapeHtml(room)}" />
+          </td>
           <td colspan="7" class="px-3 py-2">
-            <div class="flex items-center justify-between">
-              <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}">
-                🏫 ชั้น/ทับ: ${escapeHtml(room)}
-              </span>
-              <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">จำนวน ${roomCounts[room]} คน</span>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}">
+                  🏫 ชั้น/ทับ: ${escapeHtml(room)}
+                </span>
+                <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400">จำนวน ${roomCounts[room]} คน</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="autoRunStudentNumbers('${escapeJs(room)}', false)" class="text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-md font-medium transition" title="รันเลขที่ 1, 2, 3... เฉพาะชั้นนี้">
+                  🔢 รันเลขห้องนี้
+                </button>
+                <button type="button" onclick="autoRunStudentNumbers('${escapeJs(room)}', true)" class="text-[11px] bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1 rounded-md font-medium transition" title="เรียงตามชื่อ ก-ฮ แล้วรันเลข 1, 2, 3... เฉพาะชั้นนี้">
+                  🔤 เรียง ก-ฮ + รันเลข
+                </button>
+                <button type="button" onclick="renameSingleRoom('${escapeJs(room)}')" class="text-[11px] bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 px-2.5 py-1 rounded-md font-medium transition">
+                  ✏️ เปลี่ยนชื่อห้องนี้
+                </button>
+              </div>
             </div>
           </td>
         </tr>
       `);
     }
 
+    const isChecked = selectedStudentIds.has(s.id);
     rowsHtml.push(`
-      <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+      <tr id="stRow_${s.id}" class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 ${isChecked ? 'bg-indigo-50/70 dark:bg-indigo-950/30' : ''}">
+        <td class="px-2.5 py-2 text-center">
+          <input type="checkbox" class="student-row-chk w-4 h-4 accent-indigo-600 cursor-pointer" value="${s.id}" ${isChecked ? 'checked' : ''}
+            onchange="toggleStudentSelection(${s.id}, this.checked)" />
+        </td>
         <td class="px-3 py-2">
           <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateStudentField(${s.id}, 'classroom', this.value)"
             placeholder="ชั้น/ทับ" class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
@@ -616,74 +711,221 @@ function renderStudentsManageTable(students) {
   });
 
   document.getElementById('studentsManageBody').innerHTML = rowsHtml.join('');
+  updateSelectionUI();
 }
-
 
 async function bulkUpdateClassroom() {
   const newRoom = (document.getElementById('bulkClassroomInput')?.value || '').trim();
+  const ids = Array.from(selectedStudentIds);
+  if (ids.length === 0) return showToast('กรุณาติ๊กเลือกนักเรียนในตารางที่ต้องการย้ายชั้น/ทับก่อน', true);
   if (!newRoom) return showToast('กรุณากรอกชื่อชั้น/ทับที่ต้องการเปลี่ยนก่อน', true);
-  if (!currentDisplayedStudents.length) return showToast('ไม่มีรายชื่อนักเรียนในตาราง', true);
 
-  if (!confirm(`ยืนยันเปลี่ยน "ชั้น/ทับ" ของนักเรียนที่แสดงอยู่ทั้งหมด ${currentDisplayedStudents.length} คน เป็น "${newRoom}" ใช่หรือไม่?`)) return;
+  if (!confirm(`ยืนยันเปลี่ยน "ชั้น/ทับ" ของนักเรียนที่เลือกไว้ ${ids.length} คน เป็น "${newRoom}" ใช่หรือไม่?`)) return;
 
   const btn = document.getElementById('bulkClassroomBtn');
   btn.disabled = true;
-  btn.textContent = 'กำลังอัปเดต...';
+  btn.textContent = 'กำลังย้าย...';
 
   try {
-    const ids = currentDisplayedStudents.map(s => s.id);
     const { error } = await db.from('students').update({ classroom: newRoom }).in('id', ids);
     if (error) throw error;
 
     document.getElementById('bulkClassroomInput').value = '';
-    const roomFilterEl = document.getElementById('adminClassroomFilter');
-    if (roomFilterEl && roomFilterEl.value !== 'ALL') {
-      // เปลี่ยนตัวกรองตามไปที่ห้องใหม่เพื่อให้เห็นรายชื่อทันที
-      const opt = document.createElement('option');
-      opt.value = newRoom;
-      opt.textContent = newRoom;
-      roomFilterEl.appendChild(opt);
-      roomFilterEl.value = newRoom;
-    }
+    selectedStudentIds.clear();
     showToast(`เปลี่ยนชั้น/ทับเป็น "${newRoom}" เรียบร้อยแล้ว (${ids.length} คน)`);
     await loadDashboard();
   } catch (err) {
     showToast('เปลี่ยนไม่สำเร็จ: ' + err.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = '🏫 เปลี่ยนทั้งหมดในตาราง';
+    btn.textContent = '🏫 ย้ายคนที่เลือก';
   }
 }
 
-async function autoRunStudentNumbers() {
-  if (!currentDisplayedStudents.length) return showToast('ไม่มีรายชื่อนักเรียนในตาราง', true);
-  if (!confirm(`ยืนยันรันเลขที่ 1 ถึง ${currentDisplayedStudents.length} ให้อัตโนมัติตามลำดับในตารางใช่หรือไม่?`)) return;
+async function renameSingleRoom(oldRoom) {
+  const newRoom = prompt(`เปลี่ยนชื่อชั้น/ทับ "${oldRoom}" เป็น:`, oldRoom);
+  if (newRoom === null) return;
+  const cleanNew = newRoom.trim();
+  if (!cleanNew || cleanNew === oldRoom) return;
 
-  const btn = document.getElementById('autoRunNoBtn');
-  btn.disabled = true;
-  btn.textContent = 'กำลังรันเลขที่...';
+  const roomStudents = (dashboardCache?.allStudents || []).filter(s => (s.classroom || 'ทั่วไป') === oldRoom);
+  if (!roomStudents.length) return;
 
   try {
-    // อัปเดตเป็นชุดทีละ 20 คนเพื่อความรวดเร็วและเสถียร
+    const ids = roomStudents.map(s => s.id);
+    const { error } = await db.from('students').update({ classroom: cleanNew }).in('id', ids);
+    if (error) throw error;
+
+    const roomFilterEl = document.getElementById('adminClassroomFilter');
+    if (roomFilterEl && roomFilterEl.value === oldRoom) {
+      const opt = document.createElement('option');
+      opt.value = cleanNew;
+      opt.textContent = cleanNew;
+      roomFilterEl.appendChild(opt);
+      roomFilterEl.value = cleanNew;
+    }
+    showToast(`เปลี่ยนชื่อห้อง "${oldRoom}" เป็น "${cleanNew}" แล้ว (${ids.length} คน)`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('เปลี่ยนชื่อห้องไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+async function bulkRegeneratePins() {
+  const ids = Array.from(selectedStudentIds);
+  if (ids.length === 0) return showToast('กรุณาติ๊กเลือกนักเรียนที่ต้องการสุ่ม PIN ใหม่ก่อน', true);
+  if (!confirm(`ยืนยันสุ่มรหัส PIN 4 หลักใหม่ให้นักเรียนที่เลือก ${ids.length} คน ใช่หรือไม่?`)) return;
+
+  const btn = document.getElementById('bulkPinBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังสุ่ม...';
+
+  try {
     const batchSize = 20;
-    for (let i = 0; i < currentDisplayedStudents.length; i += batchSize) {
-      const chunk = currentDisplayedStudents.slice(i, i + batchSize);
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const chunk = ids.slice(i, i + batchSize);
       const results = await Promise.all(
-        chunk.map((st, idx) =>
-          db.from('students').update({ no: String(i + idx + 1) }).eq('id', st.id)
-        )
+        chunk.map(id => {
+          const newPin = String(Math.floor(1000 + Math.random() * 9000));
+          return db.from('students').update({ pin: newPin }).eq('id', id);
+        })
       );
       const failed = results.find(r => r.error);
       if (failed) throw failed.error;
     }
-    showToast(`รันเลขที่ 1 - ${currentDisplayedStudents.length} อัตโนมัติเรียบร้อยแล้ว`);
+    selectedStudentIds.clear();
+    showToast(`สุ่มรหัส PIN ใหม่ให้ ${ids.length} คนเรียบร้อยแล้ว`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('สุ่ม PIN ไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔑 สุ่ม PIN ใหม่ที่เลือก';
+  }
+}
+
+async function bulkDeleteStudents() {
+  const ids = Array.from(selectedStudentIds);
+  if (ids.length === 0) return showToast('กรุณาติ๊กเลือกนักเรียนที่ต้องการลบก่อน', true);
+  if (!confirm(`ยืนยันลบรายชื่อนักเรียนที่เลือกทั้งหมด ${ids.length} คน? (ไม่สามารถกู้คืนได้)`)) return;
+
+  const btn = document.getElementById('bulkDeleteBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังลบ...';
+
+  try {
+    const { error } = await db.from('students').delete().in('id', ids);
+    if (error) throw error;
+    selectedStudentIds.clear();
+    showToast(`ลบรายชื่อนักเรียน ${ids.length} คนเรียบร้อยแล้ว`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('ลบไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🗑️ ลบคนที่เลือก';
+  }
+}
+
+// รันเลขที่ 1, 2, 3... แยกตามชั้น/ทับ (ไม่นับรวมข้ามห้อง)
+async function autoRunStudentNumbers(targetRoom = null, sortThai = false) {
+  const targetList = targetRoom
+    ? currentDisplayedStudents.filter(s => (s.classroom || 'ทั่วไป') === targetRoom)
+    : currentDisplayedStudents;
+
+  if (!targetList.length) return showToast('ไม่มีรายชื่อนักเรียนสำหรับรันเลขที่', true);
+
+  // จัดกลุ่มแยกตามชั้น/ทับ เพื่อให้ทุกห้องเริ่มนับ 1 ใหม่เสมอ
+  const grouped = {};
+  targetList.forEach(s => {
+    const r = s.classroom || 'ทั่วไป';
+    if (!grouped[r]) grouped[r] = [];
+    grouped[r].push(s);
+  });
+
+  const roomNames = Object.keys(grouped);
+  const confirmMsg = targetRoom
+    ? `ยืนยัน${sortThai ? 'เรียงชื่อ ก-ฮ และ' : ''}รันเลขที่ 1 ถึง ${targetList.length} เฉพาะชั้น "${targetRoom}" ใช่หรือไม่?`
+    : `ยืนยันรันเลขที่เริ่มจาก 1 ใหม่ แยกทีละชั้น/ทับ (${roomNames.length} ห้อง รวม ${targetList.length} คน) ใช่หรือไม่?`;
+
+  if (!confirm(confirmMsg)) return;
+
+  const btn = document.getElementById('autoRunNoBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'กำลังรันเลขที่...';
+  }
+
+  try {
+    const updates = [];
+    roomNames.forEach(r => {
+      const list = [...grouped[r]];
+      if (sortThai) {
+        list.sort((a, b) => String(a.full_name || '').localeCompare(String(b.full_name || ''), 'th'));
+      }
+      list.forEach((st, idx) => {
+        updates.push({ id: st.id, no: String(idx + 1) });
+      });
+    });
+
+    const batchSize = 20;
+    for (let i = 0; i < updates.length; i += batchSize) {
+      const chunk = updates.slice(i, i + batchSize);
+      const results = await Promise.all(
+        chunk.map(u => db.from('students').update({ no: u.no }).eq('id', u.id))
+      );
+      const failed = results.find(r => r.error);
+      if (failed) throw failed.error;
+    }
+
+    showToast(targetRoom
+      ? `รันเลขที่ 1 - ${targetList.length} สำหรับชั้น "${targetRoom}" เรียบร้อยแล้ว`
+      : `รันเลขที่แยกตามชั้น (${roomNames.length} ห้อง) เรียบร้อยแล้ว`);
     await loadDashboard();
   } catch (err) {
     showToast('รันเลขที่ไม่สำเร็จ: ' + err.message, true);
   } finally {
-    btn.disabled = false;
-    btn.textContent = '🔢 รันเลขที่ออโต้ (1, 2, 3...)';
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🔢 รันเลขแยกตามชั้น (1, 2, 3...)';
+    }
   }
+}
+
+// ================= พิมพ์บัตรรหัส PIN ตัดแจกนักเรียน =================
+function openPinCardsModal() {
+  if (!dashboardCache || !dashboardCache.students || dashboardCache.students.length === 0) {
+    return showToast('ยังไม่มีรายชื่อนักเรียนสำหรับพิมพ์บัตร PIN', true);
+  }
+  const sorted = [...dashboardCache.students].sort((a, b) => {
+    const rA = a.classroom || 'ทั่วไป';
+    const rB = b.classroom || 'ทั่วไป';
+    if (rA !== rB) return rA.localeCompare(rB, 'th');
+    return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
+  });
+
+  document.getElementById('pinPrintArea').innerHTML = sorted.map(s => `
+    <div class="border-2 border-dashed border-slate-300 rounded-xl p-3 text-center space-y-1 bg-slate-50/50 break-inside-avoid">
+      <div class="text-[10px] font-semibold text-indigo-600">แบบสอบถาม "ใครเอ่ย" • ${escapeHtml(s.classroom || 'ทั่วไป')}</div>
+      <div class="text-xs font-bold text-slate-800">${s.no ? 'เลขที่ ' + escapeHtml(s.no) + ' ' : ''}${escapeHtml(formatFullName(s))}</div>
+      <div class="pt-1">
+        <span class="text-[10px] text-slate-500">รหัส PIN เข้าทำ:</span>
+        <div class="text-lg font-mono font-bold tracking-widest text-indigo-700 bg-white border border-indigo-200 rounded-lg py-0.5 mt-0.5">${escapeHtml(s.pin || '-')}</div>
+      </div>
+    </div>
+  `).join('');
+
+  document.getElementById('pinCardsModal').classList.remove('hidden');
+}
+
+function closePinCardsModal() {
+  document.getElementById('pinCardsModal').classList.add('hidden');
+}
+
+function printPinCards() {
+  document.body.classList.add('printing-pins');
+  window.print();
+  setTimeout(() => document.body.classList.remove('printing-pins'), 500);
 }
 
 async function addSingleStudent() {
