@@ -668,12 +668,24 @@ async function loadDashboard(isRealtime = false) {
     const questions = qRes.data || [];
     const activeQuestions = questions.filter(q => q.is_active);
     const allResponses = respRes.data || [];
-    const rawSess = sessRes.data || {};
+    const rawSess = sessRes.data || { is_open: true, use_nickname: true, allow_my_stats: true, require_student_pin: true, prevent_same_vote_all: true, max_select: 3 };
     const settings = {
       ...rawSess,
+      is_open: rawSess.is_open !== false,
+      use_nickname: rawSess.use_nickname !== false,
+      allow_my_stats: rawSess.allow_my_stats !== false,
+      require_student_pin: rawSess.require_student_pin !== false,
+      prevent_same_vote_all: rawSess.prevent_same_vote_all !== false,
+      max_select: rawSess.max_select || 3,
       site_title: rawSess.title || rawSess.site_title || 'แบบสอบถาม "ใครเอ่ย"',
       site_subtitle: rawSess.subtitle ?? rawSess.site_subtitle ?? 'เลือกชื่อเพื่อนตามความรู้สึกจริง'
     };
+
+    const sessBannerTitle = document.getElementById('settingsSessionLabel');
+    if (sessBannerTitle) {
+      const seqNum = typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(activeAdminSessionId) : activeAdminSessionId;
+      sessBannerTitle.textContent = `รอบที่ #${seqNum} • ${settings.site_title}`;
+    }
     const useNickname = settings.use_nickname !== false;
 
     // อัปเดตตัวเลือกห้องเรียน
