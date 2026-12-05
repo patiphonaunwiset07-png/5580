@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v17-pdf-sheet';
+const CACHE_NAME = 'who-is-it-v18-pdf-pagebreak';
 const ASSETS = [
   './',
   './index.html',

@@ -1017,7 +1017,7 @@ function buildSingleSurveySheetHtml(respObj, qList, nameMode, surveyTitle) {
     }
     return `
       <div style="display:flex; align-items:flex-end; gap:6px; margin-bottom:7px; font-size:13.5px;">
-        <span style="white-space:nowrap;">${idx + 1}. ${escapeHtml(q.title)}</span>
+        <span style="white-space:nowrap;">${idx + 1}. ${escapeHtml(String(q.title || '').replace(/^\d+\.\s*/, ''))}</span>
         <span class="a4-dotted-line" style="flex:1; font-weight:600; color:#0f172a;">${escapeHtml(ansText)}</span>
       </div>
     `;
@@ -1125,9 +1125,19 @@ function renderIndividualSheetsPreview() {
 }
 
 function printIndividualSheets() {
+  const src = document.getElementById('individualSheetPrintArea');
+  const root = document.getElementById('topLevelSheetPrintRoot');
+  if (!src || !root) return;
+  root.innerHTML = src.innerHTML;
   document.body.classList.add('printing-sheets');
+  const cleanup = () => {
+    document.body.classList.remove('printing-sheets');
+    root.innerHTML = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
   window.print();
-  setTimeout(() => document.body.classList.remove('printing-sheets'), 600);
+  setTimeout(cleanup, 1500);
 }
 
 

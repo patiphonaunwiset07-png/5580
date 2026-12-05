@@ -96,31 +96,30 @@
     size: A4 portrait;
     margin: 12mm 15mm;
   }
-  body.printing-sheets #printArea,
-  body.printing-sheets #printArea *,
-  body.printing-sheets #certPrintArea,
-  body.printing-sheets #certPrintArea *,
-  body.printing-sheets #pinPrintArea,
-  body.printing-sheets #pinPrintArea * {
-    visibility: hidden !important;
+  body.printing-sheets > *:not(#topLevelSheetPrintRoot) {
+    display: none !important;
   }
-  body.printing-sheets #individualSheetPrintArea,
-  body.printing-sheets #individualSheetPrintArea * {
+  body.printing-sheets #topLevelSheetPrintRoot,
+  body.printing-sheets #topLevelSheetPrintRoot * {
     visibility: visible !important;
   }
-  body.printing-sheets #individualSheetPrintArea {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+  body.printing-sheets #topLevelSheetPrintRoot {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
     background: #FFFFFF !important;
   }
   body.printing-sheets .a4-survey-sheet {
+    display: block !important;
     box-shadow: none !important;
     max-width: 100% !important;
     min-height: auto !important;
     padding: 4mm 6mm !important;
     margin: 0 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
     page-break-after: always;
     break-after: page;
   }
