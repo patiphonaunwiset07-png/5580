@@ -919,8 +919,8 @@ async function loadDashboard(isRealtime = false) {
       const allowTextEl = document.getElementById('set_allowTextAnswer');
       if (allowTextEl) allowTextEl.checked = Boolean(settings.allow_text_answer);
       document.getElementById('set_maxSelect').value = settings.max_select || 3;
-      document.getElementById('set_requireStudentPin').checked = Boolean(settings.require_student_pin);
-      document.getElementById('set_preventSameVoteAll').checked = Boolean(settings.prevent_same_vote_all);
+      document.getElementById('set_requireStudentPin').checked = settings.require_student_pin !== false;
+      document.getElementById('set_preventSameVoteAll').checked = settings.prevent_same_vote_all !== false;
       document.getElementById('set_allowSelfVote').checked = Boolean(settings.allow_self_vote);
       document.getElementById('set_allowDuplicateSubmit').checked = Boolean(settings.allow_duplicate_submit);
     }

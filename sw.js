@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v37-backup-session-name';
+const CACHE_NAME = 'who-is-it-v39-fix-settings-buttons';
 const ASSETS = [
   './',
   './index.html',

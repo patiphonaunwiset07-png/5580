@@ -99,3 +99,8 @@ html.dark .tab-active {
 html.dark ::-webkit-scrollbar-thumb {
   background: #475569;
 }
+
+html.pwa-no-zoom,
+html.pwa-no-zoom body {
+  touch-action: pan-x pan-y;
+}
