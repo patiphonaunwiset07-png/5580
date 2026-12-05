@@ -1,5 +1,6 @@
 const db = window.supabaseClient;
-const DRAFT_KEY = 'who_is_it_pro_draft_v8';
+let activeSessionId = 1;
+function getDraftKey() { return `who_is_it_pro_draft_s${activeSessionId}`; }
 
 let appData = {
   allStudents: [],
@@ -157,7 +158,9 @@ function mapStudentRow(s) {
 
 window.onload = async () => {
   const urlParams = new URLSearchParams(window.location.search);
-  lockedRoomFromUrl = (urlParams.get('room') || '').trim();
+  const rawSess = parseInt(urlParams.get('session') || '1', 10);
+  activeSessionId = Number.isFinite(rawSess) && rawSess > 0 ? rawSess : 1;
+  lockedRoomFromUrl = (urlParams.get('room') || '').trim().slice(0, 60);
 
   try {
     await fetchAllSurveyData(true);
@@ -166,31 +169,46 @@ window.onload = async () => {
   } catch (err) {
     document.getElementById('loadingBox').innerHTML = `
       <p class="text-rose-600 text-sm font-medium">เชื่อมต่อฐานข้อมูลไม่สำเร็จ</p>
-      <p class="text-xs text-slate-500 mt-1">${err.message}</p>
+      <p class="text-xs text-slate-500 mt-1">${escapeHtml(err.message)}</p>
     `;
   }
 };
 
 async function fetchAllSurveyData(isInitial = false) {
-  const [stRes, qRes, respRes, setRes] = await Promise.all([
-    db.from('students').select('*').order('id', { ascending: true }),
-    db.from('questions').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
-    db.from('responses').select('full_name, classroom'),
-    db.from('survey_settings').select('*').eq('id', 1).single()
+  const [stRes, qRes, respRes, sessRes] = await Promise.all([
+    db.from('students').select('*').eq('session_id', activeSessionId).order('id', { ascending: true }),
+    db.from('questions').select('*').eq('session_id', activeSessionId).eq('is_active', true).order('sort_order', { ascending: true }),
+    db.from('responses').select('full_name, classroom').eq('session_id', activeSessionId),
+    db.from('survey_sessions').select('*').eq('id', activeSessionId).maybeSingle()
   ]);
 
   if (stRes.error) throw stRes.error;
   if (qRes.error) throw qRes.error;
 
-  const settings = setRes.data || {
-    site_title: 'แบบสอบถาม "ใครเอ่ย"',
-    site_subtitle: 'เลือกชื่อเพื่อนตามความรู้สึกจริง',
-    is_open: true,
-    max_select: 3,
-    allow_self_vote: false,
-    allow_duplicate_submit: false,
-    require_student_pin: true,
-    prevent_same_vote_all: true
+  let sessionRow = sessRes.data;
+  if (!sessionRow && activeSessionId === 1) {
+    const fallbackSet = await db.from('survey_settings').select('*').eq('id', 1).maybeSingle();
+    if (fallbackSet.data) {
+      sessionRow = { ...fallbackSet.data, title: fallbackSet.data.site_title, subtitle: fallbackSet.data.site_subtitle };
+    }
+  }
+  if (!sessionRow) {
+    throw new Error(`ไม่พบรอบแบบสอบถามหมายเลข #${activeSessionId} (ลิงก์อาจไม่ถูกต้องหรือถูกลบไปแล้ว)`);
+  }
+
+  const settings = {
+    site_title: sessionRow.title || sessionRow.site_title || 'แบบสอบถาม "ใครเอ่ย"',
+    site_subtitle: sessionRow.subtitle ?? sessionRow.site_subtitle ?? 'เลือกชื่อเพื่อนตามความรู้สึกจริง',
+    is_open: sessionRow.is_open !== false,
+    max_select: sessionRow.max_select || 3,
+    allow_self_vote: Boolean(sessionRow.allow_self_vote),
+    allow_duplicate_submit: Boolean(sessionRow.allow_duplicate_submit),
+    require_student_pin: sessionRow.require_student_pin !== false,
+    prevent_same_vote_all: sessionRow.prevent_same_vote_all !== false,
+    use_nickname: sessionRow.use_nickname !== false,
+    allow_my_stats: sessionRow.allow_my_stats !== false,
+    close_at: sessionRow.close_at || null,
+    allow_text_answer: Boolean(sessionRow.allow_text_answer)
   };
 
   document.getElementById('siteTitle').textContent = settings.site_title;
@@ -291,7 +309,7 @@ function subscribeSiteRealtime() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, () => triggerSync('students'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'responses' }, () => triggerSync('responses'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, () => triggerSync('questions'))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_settings' }, () => triggerSync('survey_settings'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_sessions' }, () => triggerSync('survey_sessions'))
     .subscribe();
 }
 
@@ -472,7 +490,7 @@ function renderStudentDropdown(preserveStudentId = null, preserveNick = null) {
 
 function saveDraft() {
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+    localStorage.setItem(getDraftKey(), JSON.stringify({
       fullName: selectedStudent ? selectedStudent.fullName : '',
       classroom: selectedStudent ? selectedStudent.classroom : '',
       nickname: userNickname,
@@ -481,18 +499,35 @@ function saveDraft() {
   } catch (e) {}
 }
 
+function safeJsonParse(rawText) {
+  return JSON.parse(rawText, (key, val) => {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return undefined;
+    return val;
+  });
+}
+
 function restoreDraft() {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
-    if (!raw) return;
-    const draft = JSON.parse(raw);
-    const idx = appData.filteredStudents.findIndex(s => s.fullName === draft.fullName && s.classroom === draft.classroom);
-    if (idx !== -1 && (!appData.submittedNames.includes(`${draft.classroom}::${draft.fullName}`) || appData.config.allowDuplicateSubmit)) {
+    const raw = localStorage.getItem(getDraftKey());
+    if (!raw || raw.length > 100000) return;
+    const draft = safeJsonParse(raw);
+    if (!draft || typeof draft !== 'object') return;
+    const dName = typeof draft.fullName === 'string' ? draft.fullName : '';
+    const dRoom = typeof draft.classroom === 'string' ? draft.classroom : '';
+    const idx = appData.filteredStudents.findIndex(s => s.fullName === dName && s.classroom === dRoom);
+    if (idx !== -1 && (!appData.submittedNames.includes(`${dRoom}::${dName}`) || appData.config.allowDuplicateSubmit)) {
       document.getElementById('studentSelect').value = idx;
       selectedStudent = appData.filteredStudents[idx];
-      document.getElementById('nicknameInput').value = draft.nickname || selectedStudent.nickname || '';
+      if (appData.config.useNickname !== false) {
+        const dNick = typeof draft.nickname === 'string' ? draft.nickname.slice(0, 50) : '';
+        document.getElementById('nicknameInput').value = dNick || selectedStudent.nickname || '';
+      }
       if (Array.isArray(draft.answers) && draft.answers.length === appData.questions.length) {
-        answers = draft.answers;
+        answers = draft.answers.map(item => {
+          if (Array.isArray(item)) return item.filter(x => typeof x === 'string').slice(0, 20);
+          if (typeof item === 'string') return item.slice(0, 2000);
+          return [];
+        });
       }
     }
   } catch (e) {}
@@ -757,6 +792,7 @@ async function submitForm() {
       const { data: exist } = await db
         .from('responses')
         .select('id')
+        .eq('session_id', activeSessionId)
         .eq('classroom', selectedStudent.classroom)
         .eq('full_name', selectedStudent.fullName)
         .limit(1);
@@ -774,6 +810,7 @@ async function submitForm() {
     }
 
     const { error } = await db.from('responses').insert([{
+      session_id: activeSessionId,
       classroom: selectedStudent.classroom,
       no: selectedStudent.no,
       prefix: selectedStudent.prefix || '',
@@ -784,7 +821,7 @@ async function submitForm() {
 
     if (error) throw error;
 
-    localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(getDraftKey());
     document.getElementById('step2').classList.add('hidden');
     document.getElementById('progressContainer').classList.add('hidden');
     document.getElementById('step3').classList.remove('hidden');
@@ -808,7 +845,7 @@ function populateMyStatsStudents(preserveSelection = false) {
   appData.allStudents.forEach((s, idx) => {
     const opt = document.createElement('option');
     opt.value = idx;
-    opt.textContent = `${appData.classrooms.length > 1 ? '[' + s.classroom + '] ' : ''}${getFullDisplayName(s)}${s.nickname ? ' (' + s.nickname + ')' : ''}`;
+    opt.textContent = `${appData.classrooms.length > 1 ? '[' + String(s.classroom || '') + '] ' : ''}${getFullDisplayName(s)}${(appData.config.useNickname !== false && s.nickname) ? ' (' + String(s.nickname) + ')' : ''}`;
     sel.appendChild(opt);
   });
   if (preserveSelection && prevVal !== '' && sel.querySelector(`option[value="${prevVal}"]`)) {

@@ -21,11 +21,454 @@ let votesChartInstance = null;
 let adminRadarInstance = null;
 let parsedImportStudents = [];
 let realtimeChannel = null;
+let currentAdminUser = null;
+let teacherSessions = [];
+let activeAdminSessionId = Number(localStorage.getItem('who_is_it_admin_session_id')) || 1;
+
+const DEFAULT_STARTER_QUESTIONS = [
+  { sort_order: 1, title: '1. ใครเอ่ยชอบช่วยเหลือเพื่อน', badge_title: 'ผู้มีจิตอาสาและชอบช่วยเหลือเพื่อนดีเด่น', is_active: true },
+  { sort_order: 2, title: '2. ใครเอ่ยชอบทำงานกับเพื่อน', badge_title: 'ผู้มีทักษะการทำงานร่วมกับผู้อื่นดีเด่น', is_active: true },
+  { sort_order: 3, title: '3. ใครเอ่ยชอบช่วยเหลือครู', badge_title: 'ผู้มีจิตสาธารณะและช่วยเหลือครูดีเด่น', is_active: true },
+  { sort_order: 4, title: '4. ใครเอ่ยตรงต่อเวลา', badge_title: 'ผู้มีความตรงต่อเวลาดีเด่น', is_active: true },
+  { sort_order: 5, title: '5. ใครเอ่ยแต่งกายเรียบร้อย', badge_title: 'ผู้แต่งกายสุภาพเรียบร้อยดีเด่น', is_active: true },
+  { sort_order: 6, title: '6. ใครเอ่ยมีความรับผิดชอบ', badge_title: 'ผู้มีความรับผิดชอบสูงดีเด่น', is_active: true },
+  { sort_order: 7, title: '7. ใครเอ่ยมีความกล้าหาญ', badge_title: 'ผู้มีความกล้าหาญทางจริยธรรมดีเด่น', is_active: true },
+  { sort_order: 8, title: '8. ใครเอ่ยพูดจาสุภาพ', badge_title: 'ผู้มีวาจาสุภาพอ่อนหวานดีเด่น', is_active: true },
+  { sort_order: 9, title: '9. ใครเอ่ยพูดจามีเหตุผล', badge_title: 'ผู้มีเหตุผลและรับฟังผู้อื่นดีเด่น', is_active: true },
+  { sort_order: 10, title: '10. ใครเอ่ยกล้าแสดงออก', badge_title: 'ผู้มีความกล้าแสดงออกอย่างสร้างสรรค์ดีเด่น', is_active: true },
+  { sort_order: 11, title: '11. ใครเอ่ยชอบแสดงความคิดเห็น', badge_title: 'นักคิดและผู้ร่วมแสดงความคิดเห็นดีเด่น', is_active: true },
+  { sort_order: 12, title: '12. ใครเอ่ยเป็นคนอารมณ์เย็น', badge_title: 'ผู้มีวุฒิภาวะทางอารมณ์ดีเด่น', is_active: true },
+  { sort_order: 13, title: '13. ใครเอ่ยไม่ล้อเลียนเพื่อน', badge_title: 'ผู้ให้เกียรติและไม่ล้อเลียนเพื่อนดีเด่น', is_active: true },
+  { sort_order: 14, title: '14. ใครเอ่ยมีอารมณ์ขัน', badge_title: 'ผู้สร้างรอยยิ้มและอารมณ์ขันประจำห้อง', is_active: true },
+  { sort_order: 15, title: '15. ใครเอ่ยชอบแบ่งปันของให้เพื่อน', badge_title: 'ผู้มีน้ำใจเอื้อเฟื้อเผื่อแผ่ดีเด่น', is_active: true }
+];
+
+let currentAdminRole = 'teacher'; // 'super_admin' | 'teacher'
+let allTeachersCache = [];
+
+async function resolveUserRoleAndUI(user) {
+  if (!user?.id) return 'teacher';
+  try {
+    let { data: roleRow, error } = await db
+      .from('user_roles')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    // หากตาราง user_roles ยังไม่มีข้อมูลเลย ให้บัญชีแรกที่ล็อกอินรับสิทธิ์ super_admin อัตโนมัติ
+    if (!roleRow && !error) {
+      const { data: inserted } = await db
+        .from('user_roles')
+        .insert([{
+          user_id: user.id,
+          email: user.email || '',
+          full_name: (user.email || '').split('@')[0],
+          role: 'super_admin',
+          is_active: true
+        }])
+        .select()
+        .maybeSingle();
+      if (inserted) roleRow = inserted;
+    }
+
+    if (roleRow && roleRow.is_active === false) {
+      await db.auth.signOut();
+      alert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ');
+      location.reload();
+      return null;
+    }
+
+    currentAdminRole = roleRow?.role || 'teacher';
+  } catch (e) {
+    currentAdminRole = 'teacher';
+  }
+
+  const badgeEl = document.getElementById('adminRoleBadge');
+  const teacherTabBtn = document.getElementById('tabBtn_teachers');
+
+  if (currentAdminRole === 'super_admin') {
+    if (badgeEl) {
+      badgeEl.textContent = '👑 ผู้ดูแลระบบ (ทำได้ทุกอย่าง)';
+      badgeEl.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0';
+      badgeEl.classList.remove('hidden');
+    }
+    teacherTabBtn?.classList.remove('hidden');
+    await loadTeachersList();
+  } else {
+    if (badgeEl) {
+      badgeEl.textContent = '👩‍🏫 ครู (จัดการคำถาม & นักเรียน)';
+      badgeEl.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0';
+      badgeEl.classList.remove('hidden');
+    }
+    teacherTabBtn?.classList.add('hidden');
+  }
+  return currentAdminRole;
+}
+
+async function loadTeachersList() {
+  if (currentAdminRole !== 'super_admin') return;
+  try {
+    const { data, error } = await db
+      .from('user_roles')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (error) throw error;
+    allTeachersCache = data || [];
+    renderTeachersTable();
+  } catch (err) {
+    console.warn('loadTeachersList:', err.message);
+  }
+}
+
+function renderTeachersTable() {
+  const tbody = document.getElementById('teachersTableBody');
+  const countEl = document.getElementById('teachersTotalCount');
+  if (!tbody) return;
+  if (countEl) countEl.textContent = allTeachersCache.length;
+
+  if (allTeachersCache.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">ยังไม่มีข้อมูลบัญชีครู</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = allTeachersCache.map(t => {
+    const isMe = currentAdminUser && t.user_id === currentAdminUser.id;
+    const isSuper = t.role === 'super_admin';
+    const roleBadge = isSuper
+      ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">👑 ผู้ดูแลระบบสูงสุด</span>'
+      : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300">👩‍🏫 ครู</span>';
+    const statusBadge = t.is_active !== false
+      ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">เปิดใช้งาน</span>'
+      : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">ระงับสิทธิ์</span>';
+
+    const actionsHtml = isMe
+      ? '<span class="text-[11px] text-slate-400 italic">บัญชีของคุณปัจจุบัน</span>'
+      : `
+        <button type="button" onclick="toggleTeacherRole('${escapeJs(t.user_id)}', '${isSuper ? 'teacher' : 'super_admin'}')" class="text-indigo-600 hover:underline mr-2.5 font-medium">
+          ${isSuper ? 'ปรับเป็นครู' : 'ตั้งเป็นผู้ดูแลระบบ'}
+        </button>
+        <button type="button" onclick="toggleTeacherActive('${escapeJs(t.user_id)}', ${t.is_active === false ? 'true' : 'false'})" class="${t.is_active === false ? 'text-emerald-600' : 'text-rose-600'} hover:underline font-medium">
+          ${t.is_active === false ? 'เปิดสิทธิ์' : 'ระงับสิทธิ์'}
+        </button>
+      `;
+
+    return `
+      <tr>
+        <td class="px-3 py-2.5 font-semibold">${escapeHtml(t.full_name || '-')}</td>
+        <td class="px-3 py-2.5 text-slate-600 dark:text-slate-300">${escapeHtml(t.email || '-')}</td>
+        <td class="px-3 py-2.5">${roleBadge}</td>
+        <td class="px-3 py-2.5">${statusBadge}</td>
+        <td class="px-3 py-2.5 text-right">${actionsHtml}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function createTeacherAccount() {
+  if (currentAdminRole !== 'super_admin') {
+    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มบัญชีครูได้', true);
+  }
+  const fullName = (document.getElementById('newTeacherName')?.value || '').trim();
+  const email = (document.getElementById('newTeacherEmail')?.value || '').trim().toLowerCase();
+  const password = (document.getElementById('newTeacherPassword')?.value || '').trim();
+  const role = document.getElementById('newTeacherRole')?.value || 'teacher';
+
+  if (!fullName || !email || !password) {
+    return showToast('กรุณากรอกชื่อครู อีเมล และรหัสผ่านให้ครบ', true);
+  }
+  if (password.length < 6) {
+    return showToast('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร', true);
+  }
+
+  const btn = document.getElementById('createTeacherBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังสร้างบัญชี...';
+
+  try {
+    // ใช้ Supabase client แยกชั่วคราวแบบไม่บันทึก session เพื่อให้ผู้ดูแลระบบไม่หลุดจากระบบของตัวเอง
+    const isolatedClient = window.supabase.createClient(
+      window.APP_CONFIG.SUPABASE_URL,
+      window.APP_CONFIG.SUPABASE_KEY,
+      { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
+    );
+
+    const { data: signUpData, error: signUpErr } = await isolatedClient.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName, role } }
+    });
+
+    if (signUpErr) throw signUpErr;
+    const newUserId = signUpData?.user?.id;
+    if (!newUserId) {
+      throw new Error('ไม่สามารถสร้างบัญชีผู้ใช้ได้ (อาจมีอีเมลนี้ในระบบแล้ว)');
+    }
+
+    // บันทึกระดับสิทธิ์ลงตาราง user_roles
+    const { error: roleErr } = await db.from('user_roles').upsert({
+      user_id: newUserId,
+      email,
+      full_name: fullName,
+      role,
+      is_active: true
+    });
+    if (roleErr) throw roleErr;
+
+    // สร้างรอบแบบสอบถามเริ่มต้นพร้อมคำถาม 15 ข้อให้ครูใหม่ทันที
+    const { data: newSess, error: sessErr } = await db
+      .from('survey_sessions')
+      .insert([{
+        owner_id: newUserId,
+        owner_email: email,
+        title: `แบบสอบถาม "ใครเอ่ย" (${fullName})`,
+        subtitle: 'เลือกชื่อเพื่อนตามความรู้สึกจริง'
+      }])
+      .select()
+      .single();
+
+    if (!sessErr && newSess) {
+      const starterQ = DEFAULT_STARTER_QUESTIONS.map(q => ({ ...q, session_id: newSess.id }));
+      await db.from('questions').insert(starterQ);
+    }
+
+    document.getElementById('newTeacherName').value = '';
+    document.getElementById('newTeacherEmail').value = '';
+    document.getElementById('newTeacherPassword').value = '';
+
+    await loadTeachersList();
+    const { data: { user } } = await db.auth.getUser();
+    await initTeacherSessions(user || currentAdminUser);
+    showToast(`เพิ่มบัญชี "${fullName}" (${role === 'super_admin' ? 'ผู้ดูแลระบบ' : 'ครู'}) เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast('เพิ่มบัญชีไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '+ เพิ่มบัญชีครูทันที';
+  }
+}
+
+async function toggleTeacherRole(userId, nextRole) {
+  if (currentAdminRole !== 'super_admin') return;
+  const label = nextRole === 'super_admin' ? 'ผู้ดูแลระบบสูงสุด' : 'ครู';
+  if (!confirm(`ยืนยันเปลี่ยนระดับสิทธิ์บัญชีนี้เป็น "${label}" ใช่หรือไม่?`)) return;
+  try {
+    const { error } = await db.from('user_roles').update({ role: nextRole }).eq('user_id', userId);
+    if (error) throw error;
+    await loadTeachersList();
+    showToast(`ปรับระดับสิทธิ์เป็น "${label}" เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast('ผิดพลาด: ' + err.message, true);
+  }
+}
+
+async function toggleTeacherActive(userId, nextActive) {
+  if (currentAdminRole !== 'super_admin') return;
+  const msg = nextActive ? 'ยืนยันเปิดสิทธิ์การใช้งานบัญชีนี้?' : 'ยืนยันระงับสิทธิ์การใช้งานบัญชีนี้ชั่วคราว?';
+  if (!confirm(msg)) return;
+  try {
+    const { error } = await db.from('user_roles').update({ is_active: nextActive }).eq('user_id', userId);
+    if (error) throw error;
+    await loadTeachersList();
+    showToast(nextActive ? 'เปิดสิทธิ์การใช้งานเรียบร้อยแล้ว' : 'ระงับสิทธิ์การใช้งานเรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('ผิดพลาด: ' + err.message, true);
+  }
+}
+
+async function initTeacherSessions(user) {
+  currentAdminUser = user;
+  const { data: list, error } = await db
+    .from('survey_sessions')
+    .select('*')
+    .order('id', { ascending: true });
+
+  if (error) {
+    console.warn('survey_sessions fallback mode:', error.message);
+    teacherSessions = [{ id: 1, title: 'แบบสอบถาม "ใครเอ่ย" (รอบหลัก)' }];
+    activeAdminSessionId = 1;
+    renderSessionDropdown();
+    return;
+  }
+
+  let rows = list || [];
+
+  // หากมีรอบเก่าที่ยังไม่มีเจ้าของ (owner_id เป็น null) ให้ครูที่ล็อกอินรับสิทธิ์ดูแลอัตโนมัติ
+  const unclaimed = rows.filter(r => !r.owner_id);
+  if (unclaimed.length > 0 && user?.id) {
+    for (const u of unclaimed) {
+      await db.from('survey_sessions').update({ owner_id: user.id, owner_email: user.email || '' }).eq('id', u.id);
+      u.owner_id = user.id;
+      u.owner_email = user.email || '';
+    }
+  }
+
+  // หากเป็นบัญชีครูใหม่ที่ยังไม่มีรอบแบบสอบถามเลย ให้สร้างรอบแรกให้อัตโนมัติพร้อมคำถาม 15 ข้อ
+  if (rows.length === 0 && user?.id) {
+    const { data: created, error: createErr } = await db
+      .from('survey_sessions')
+      .insert([{
+        owner_id: user.id,
+        owner_email: user.email || '',
+        title: `แบบสอบถาม "ใครเอ่ย" (${user.email.split('@')[0]})`,
+        subtitle: 'เลือกชื่อเพื่อนตามความรู้สึกจริง'
+      }])
+      .select()
+      .single();
+
+    if (!createErr && created) {
+      rows = [created];
+      const qPayload = DEFAULT_STARTER_QUESTIONS.map(q => ({ ...q, session_id: created.id }));
+      await db.from('questions').insert(qPayload);
+    }
+  }
+
+  teacherSessions = rows;
+  if (!teacherSessions.some(s => s.id === activeAdminSessionId)) {
+    activeAdminSessionId = teacherSessions[0]?.id || 1;
+  }
+  localStorage.setItem('who_is_it_admin_session_id', String(activeAdminSessionId));
+  renderSessionDropdown();
+}
+
+function renderSessionDropdown() {
+  const sel = document.getElementById('adminSessionSelect');
+  const badge = document.getElementById('adminSessionIdBadge');
+  const delBtn = document.getElementById('deleteSessionBtn');
+  if (!sel) return;
+
+  sel.innerHTML = '';
+  teacherSessions.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = String(s.id);
+    const ownerTag = (currentAdminRole === 'super_admin' && s.owner_email) ? ` [${s.owner_email}]` : '';
+    opt.textContent = `#${s.id} • ${s.title || 'แบบสอบถาม "ใครเอ่ย"'}${ownerTag}`;
+    if (s.id === activeAdminSessionId) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  if (badge) badge.textContent = `รหัสรอบ #${activeAdminSessionId}`;
+  if (delBtn) delBtn.classList.toggle('hidden', teacherSessions.length <= 1);
+}
+
+async function switchAdminSession(newSessionId) {
+  const parsed = Number(newSessionId);
+  if (!parsed || parsed === activeAdminSessionId) return;
+  activeAdminSessionId = parsed;
+  localStorage.setItem('who_is_it_admin_session_id', String(activeAdminSessionId));
+  selectedStudentIds.clear();
+  const roomFilterEl = document.getElementById('adminClassroomFilter');
+  if (roomFilterEl) roomFilterEl.value = 'ALL';
+  renderSessionDropdown();
+  initQrTab();
+  await loadDashboard();
+  showToast(`สลับไปยังรอบแบบสอบถาม #${activeAdminSessionId} แล้ว`);
+}
+
+function openCreateSessionModal() {
+  const titleEl = document.getElementById('newSessTitle');
+  if (titleEl) titleEl.value = '';
+  document.getElementById('createSessionModal')?.classList.remove('hidden');
+}
+
+function closeCreateSessionModal() {
+  document.getElementById('createSessionModal')?.classList.add('hidden');
+}
+
+async function createNewSession() {
+  const title = (document.getElementById('newSessTitle')?.value || '').trim();
+  const subtitle = (document.getElementById('newSessSubtitle')?.value || '').trim();
+  const copyQ = Boolean(document.getElementById('newSessCopyQuestions')?.checked);
+  const copySt = Boolean(document.getElementById('newSessCopyStudents')?.checked);
+
+  if (!title) return showToast('กรุณากรอกชื่อรอบแบบสอบถามหรือชื่อวิชา/ภาคเรียน', true);
+
+  const btn = document.getElementById('confirmCreateSessionBtn');
+  btn.disabled = true;
+  btn.textContent = 'กำลังสร้าง...';
+
+  try {
+    const { data: { user } } = await db.auth.getUser();
+    const { data: created, error } = await db
+      .from('survey_sessions')
+      .insert([{
+        owner_id: user?.id || null,
+        owner_email: user?.email || '',
+        title,
+        subtitle: subtitle || 'เลือกชื่อเพื่อนตามความรู้สึกจริง'
+      }])
+      .select()
+      .single();
+
+    if (error) throw error;
+    const newId = created.id;
+
+    if (copyQ && dashboardCache?.questions?.length > 0) {
+      const qRows = dashboardCache.questions.map(q => ({
+        session_id: newId,
+        sort_order: q.sort_order,
+        title: q.title,
+        badge_title: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น',
+        is_active: q.is_active !== false
+      }));
+      await db.from('questions').insert(qRows);
+    } else {
+      const qRows = DEFAULT_STARTER_QUESTIONS.map(q => ({ ...q, session_id: newId }));
+      await db.from('questions').insert(qRows);
+    }
+
+    if (copySt && dashboardCache?.allStudents?.length > 0) {
+      const stRows = dashboardCache.allStudents.map(s => ({
+        session_id: newId,
+        classroom: s.classroom || 'ทั่วไป',
+        no: s.no || '',
+        prefix: s.prefix || '',
+        full_name: s.full_name,
+        nickname: s.nickname || '',
+        pin: s.pin || String(Math.floor(1000 + Math.random() * 9000))
+      }));
+      await db.from('students').insert(stRows);
+    }
+
+    closeCreateSessionModal();
+    activeAdminSessionId = newId;
+    localStorage.setItem('who_is_it_admin_session_id', String(newId));
+    await initTeacherSessions(user || currentAdminUser);
+    initQrTab();
+    await loadDashboard();
+    showToast(`สร้างรอบใหม่ "${title}" เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast('สร้างรอบไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'สร้างรอบใหม่ทันที';
+  }
+}
+
+async function deleteCurrentSession() {
+  if (teacherSessions.length <= 1) return showToast('ไม่สามารถลบรอบสุดท้ายได้', true);
+  const currentObj = teacherSessions.find(s => s.id === activeAdminSessionId);
+  const label = currentObj ? currentObj.title : `#${activeAdminSessionId}`;
+  if (!confirm(`ยืนยันลบรอบแบบสอบถาม "${label}" ใช่หรือไม่?
+(รายชื่อนักเรียน คำถาม และคำตอบทั้งหมดในรอบนี้จะถูกลบถาวร)`)) return;
+
+  try {
+    const { error } = await db.from('survey_sessions').delete().eq('id', activeAdminSessionId);
+    if (error) throw error;
+    const { data: { user } } = await db.auth.getUser();
+    await initTeacherSessions(user || currentAdminUser);
+    initQrTab();
+    await loadDashboard();
+    showToast(`ลบรอบ "${label}" เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast('ลบรอบไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
 
 window.onload = async () => {
   const { data: { session } } = await db.auth.getSession();
   if (session) {
-    showDashboardUI(session.user.email);
+    showDashboardUI(session.user);
   }
 };
 
@@ -43,7 +486,7 @@ async function loginAdmin() {
   btn.textContent = 'เข้าสู่ระบบ';
 
   if (error) return showToast('เข้าสู่ระบบไม่สำเร็จ: ' + error.message, true);
-  showDashboardUI(data.user.email);
+  showDashboardUI(data.user);
 }
 
 async function logoutAdmin() {
@@ -62,14 +505,18 @@ async function sendResetEmail() {
   showToast('ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว');
 }
 
-function showDashboardUI(email) {
-  document.getElementById('adminEmailLabel').textContent = email;
+async function showDashboardUI(userOrEmail) {
+  const userObj = typeof userOrEmail === 'object' ? userOrEmail : { email: userOrEmail };
+  document.getElementById('adminEmailLabel').textContent = userObj.email || '';
   document.getElementById('loginBox').classList.add('hidden');
   document.getElementById('dashboardBox').classList.remove('hidden');
   document.getElementById('logoutBtn').classList.remove('hidden');
 
+  const role = await resolveUserRoleAndUI(userObj);
+  if (!role) return;
+  await initTeacherSessions(userObj);
   initQrTab();
-  loadDashboard();
+  await loadDashboard();
   subscribeRealtime();
 }
 
@@ -88,31 +535,36 @@ function subscribeRealtime() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'responses' }, triggerAdminSync)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, triggerAdminSync)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, triggerAdminSync)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_settings' }, triggerAdminSync)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_sessions' }, triggerAdminSync)
     .subscribe();
 }
 
 function switchTab(tab) {
-  ['summary', 'certs', 'responses', 'students', 'questions', 'qr', 'settings'].forEach(t => {
-    document.getElementById('tab_' + t).classList.toggle('hidden', t !== tab);
-    document.getElementById('tabBtn_' + t).classList.toggle('tab-active', t === tab);
+  ['summary', 'certs', 'responses', 'students', 'questions', 'qr', 'settings', 'teachers'].forEach(t => {
+    document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
+    document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);
   });
 }
 
 async function loadDashboard(isRealtime = false) {
   try {
-    const [stRes, qRes, respRes, setRes] = await Promise.all([
-      db.from('students').select('*').order('id', { ascending: true }),
-      db.from('questions').select('*').order('sort_order', { ascending: true }),
-      db.from('responses').select('*').order('created_at', { ascending: false }),
-      db.from('survey_settings').select('*').eq('id', 1).single()
+    const [stRes, qRes, respRes, sessRes] = await Promise.all([
+      db.from('students').select('*').eq('session_id', activeAdminSessionId).order('id', { ascending: true }),
+      db.from('questions').select('*').eq('session_id', activeAdminSessionId).order('sort_order', { ascending: true }),
+      db.from('responses').select('*').eq('session_id', activeAdminSessionId).order('created_at', { ascending: false }),
+      db.from('survey_sessions').select('*').eq('id', activeAdminSessionId).maybeSingle()
     ]);
 
     const allStudents = (stRes.data || []).sort((a, b) => (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999));
     const questions = qRes.data || [];
     const activeQuestions = questions.filter(q => q.is_active);
     const allResponses = respRes.data || [];
-    const settings = setRes.data || {};
+    const rawSess = sessRes.data || {};
+    const settings = {
+      ...rawSess,
+      site_title: rawSess.title || rawSess.site_title || 'แบบสอบถาม "ใครเอ่ย"',
+      site_subtitle: rawSess.subtitle ?? rawSess.site_subtitle ?? 'เลือกชื่อเพื่อนตามความรู้สึกจริง'
+    };
     const useNickname = settings.use_nickname !== false;
 
     // อัปเดตตัวเลือกห้องเรียน
@@ -1159,7 +1611,7 @@ async function addSingleStudent() {
   if (!prefix && split.prefix) prefix = split.prefix;
   const full_name = split.full_name;
 
-  const { error } = await db.from('students').insert([{ classroom, no, prefix, full_name, nickname, pin }]);
+  const { error } = await db.from('students').insert([{ session_id: activeAdminSessionId, classroom, no, prefix, full_name, nickname, pin }]);
   if (error) return showToast('เพิ่มไม่สำเร็จ: ' + error.message, true);
 
   document.getElementById('addStNo').value = '';
@@ -1230,7 +1682,7 @@ async function addQuestionItem() {
   if (!title) return showToast('กรุณากรอกข้อความคำถาม', true);
 
   const nextOrder = (dashboardCache?.questions?.length || 0) + 1;
-  const { error } = await db.from('questions').insert([{ sort_order: nextOrder, title, badge_title, is_active: true }]);
+  const { error } = await db.from('questions').insert([{ session_id: activeAdminSessionId, sort_order: nextOrder, title, badge_title, is_active: true }]);
   if (error) return showToast('เพิ่มคำถามไม่สำเร็จ: ' + error.message, true);
 
   document.getElementById('newQTitle').value = '';
@@ -1343,10 +1795,15 @@ function exportRawCSV() {
 // ================= QR Code Tab =================
 function getSurveyFrontUrl(room = 'ALL') {
   const base = window.location.href.split('?')[0].split('#')[0].replace('admin.html', 'index.html');
-  if (room && room !== 'ALL') {
-    return `${base}?room=${encodeURIComponent(room)}`;
+  const params = new URLSearchParams();
+  if (activeAdminSessionId && activeAdminSessionId !== 1) {
+    params.set('session', String(activeAdminSessionId));
   }
-  return base;
+  if (room && room !== 'ALL') {
+    params.set('room', room);
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
 }
 
 function initQrTab() {
@@ -1475,13 +1932,14 @@ async function confirmImportStudents() {
 
   try {
     if (mode === 'replace') {
-      const { error: delErr } = await db.from('students').delete().neq('id', 0);
+      const { error: delErr } = await db.from('students').delete().eq('session_id', activeAdminSessionId);
       if (delErr) throw delErr;
     }
 
+    const payloadWithSession = parsedImportStudents.map(st => ({ ...st, session_id: activeAdminSessionId }));
     const { error: upErr } = await db
       .from('students')
-      .upsert(parsedImportStudents, { onConflict: 'classroom,full_name', ignoreDuplicates: mode === 'append' });
+      .upsert(payloadWithSession, { onConflict: 'session_id,classroom,full_name', ignoreDuplicates: mode === 'append' });
 
     if (upErr) throw upErr;
 
@@ -1516,10 +1974,11 @@ async function saveAdminSettings() {
   btn.textContent = 'กำลังบันทึก...';
 
   try {
-    const { error } = await db.from('survey_settings').upsert({
-      id: 1,
-      site_title: document.getElementById('set_siteTitle').value.trim() || 'แบบสอบถาม "ใครเอ่ย"',
-      site_subtitle: document.getElementById('set_siteSubtitle').value.trim(),
+    const newTitle = document.getElementById('set_siteTitle').value.trim() || 'แบบสอบถาม "ใครเอ่ย"';
+    const newSub = document.getElementById('set_siteSubtitle').value.trim();
+    const { error } = await db.from('survey_sessions').update({
+      title: newTitle,
+      subtitle: newSub,
       is_open: document.getElementById('set_isOpen').checked,
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
@@ -1530,8 +1989,14 @@ async function saveAdminSettings() {
       prevent_same_vote_all: document.getElementById('set_preventSameVoteAll').checked,
       allow_self_vote: document.getElementById('set_allowSelfVote').checked,
       allow_duplicate_submit: document.getElementById('set_allowDuplicateSubmit').checked
-    });
+    }).eq('id', activeAdminSessionId);
     if (error) throw error;
+    const sessObj = teacherSessions.find(s => s.id === activeAdminSessionId);
+    if (sessObj) {
+      sessObj.title = newTitle;
+      sessObj.subtitle = newSub;
+      renderSessionDropdown();
+    }
     showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว');
   } catch (err) {
     showToast('ผิดพลาด: ' + err.message, true);
@@ -1544,7 +2009,7 @@ async function saveAdminSettings() {
 async function handleResetResponses() {
   if (!confirm('ยืนยันการล้างคำตอบทั้งหมด? ข้อมูลคำตอบเดิมจะหายถาวร')) return;
   try {
-    const { error } = await db.from('responses').delete().neq('id', 0);
+    const { error } = await db.from('responses').delete().eq('session_id', activeAdminSessionId);
     if (error) throw error;
     showToast('ล้างคำตอบทั้งหมดเรียบร้อยแล้ว');
     loadDashboard();

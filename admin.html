@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://api.qrserver.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://api.qrserver.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover" />
-  <title>ระบบจัดนักเรียน - แบบสอบถามใครเอ่ย</title>
+  <title>ระบบจัดการครู Pro - แบบสอบถามใครเอ่ย</title>
   <link rel="manifest" href="manifest.json" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
@@ -63,9 +63,23 @@
 
     <!-- Dashboard -->
     <section id="dashboardBox" class="hidden space-y-5">
-      <!-- ตัวกรองห้องเรียน + แถบเมนู -->
+      <!-- ตัวสลับรอบแบบสอบถาม / แยกครูผู้สอน (Multi-Teacher & Multi-Session) -->
       <div class="card-surface rounded-2xl border shadow-sm overflow-hidden no-print">
-        <div class="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+        <div class="px-4 py-2.5 bg-indigo-50/80 dark:bg-indigo-950/40 border-b border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-xs min-w-0">
+            <span class="font-bold text-indigo-700 dark:text-indigo-300 shrink-0">🗂️ รอบแบบสอบถามของฉัน:</span>
+            <select id="adminSessionSelect" onchange="switchAdminSession(this.value)" class="rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1.5 bg-white dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100 outline-none max-w-[260px]">
+              <option value="1">กำลังโหลดรอบแบบสอบถาม...</option>
+            </select>
+            <span id="adminSessionIdBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold shrink-0">#1</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" onclick="openCreateSessionModal()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold shadow-sm transition">+ สร้างรอบใหม่</button>
+            <button type="button" id="deleteSessionBtn" onclick="deleteCurrentSession()" class="hidden text-xs bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 rounded-lg font-medium transition">🗑️ ลบรอบนี้</button>
+          </div>
+        </div>
+
+        <div class="px-4 py-2 bg-slate-50 dark:bg-slate-800/60 border-b dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-xs min-w-0">
             <span class="font-semibold shrink-0">ชั้นเรียน / ทับ:</span>
             <select id="adminClassroomFilter" onchange="loadDashboard()" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 bg-white dark:bg-slate-800 outline-none max-w-[180px]">
@@ -85,6 +99,7 @@
           <button id="tabBtn_questions" onclick="switchTab('questions')" class="px-3 sm:px-4 py-3 text-slate-500">❓ จัดการคำถาม</button>
           <button id="tabBtn_qr" onclick="switchTab('qr')" class="px-3 sm:px-4 py-3 text-slate-500">📱 QR Code</button>
           <button id="tabBtn_settings" onclick="switchTab('settings')" class="px-3 sm:px-4 py-3 text-slate-500">⚙️ ตั้งค่า</button>
+          <button id="tabBtn_teachers" onclick="switchTab('teachers')" class="hidden px-3 sm:px-4 py-3 text-amber-600 dark:text-amber-400 font-semibold">👑 จัดการครู &amp; สิทธิ์</button>
         </div>
       </div>
 
@@ -503,6 +518,76 @@
     </section>
   </main>
 
+  
+      <!-- TAB 8: จัดการครู & สิทธิ์ (เฉพาะผู้ดูแลระบบสูงสุด Super Admin) -->
+      <div id="tab_teachers" class="hidden space-y-4">
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2 border-b dark:border-slate-700 pb-3">
+            <div>
+              <h4 class="font-bold text-base text-slate-900 dark:text-white">👑 เพิ่มบัญชีครู &amp; กำหนดสิทธิ์การใช้งาน (3 ระดับ)</h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                ผู้ดูแลระบบสูงสุดสามารถสร้างบัญชีให้ครูเข้าใช้งานได้ทันที โดยไม่หลุดออกจากระบบของตัวเอง
+              </p>
+            </div>
+            <span class="text-[11px] px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 font-semibold">
+              เฉพาะผู้ดูแลระบบ (Super Admin)
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+            <div>
+              <label class="block font-semibold mb-1">ชื่อ-นามสกุลครู *</label>
+              <input id="newTeacherName" type="text" placeholder="เช่น ครูสมศรี ใจดี" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">อีเมลสำหรับล็อกอิน *</label>
+              <input id="newTeacherEmail" type="email" placeholder="teacher@school.ac.th" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัว) *</label>
+              <input id="newTeacherPassword" type="text" placeholder="เช่น Teacher@123" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">ระดับสิทธิ์</label>
+              <select id="newTeacherRole" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none">
+                <option value="teacher">👩‍🏫 ครู (เพิ่ม/ลบคำถาม &amp; นักเรียน)</option>
+                <option value="super_admin">👑 ผู้ดูแลระบบ (ทำได้ทุกอย่าง + เพิ่มครู)</option>
+              </select>
+            </div>
+            <div class="flex items-end">
+              <button type="button" id="createTeacherBtn" onclick="createTeacherAccount()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-xl shadow-sm transition">
+                + เพิ่มบัญชีครูทันที
+              </button>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+            <b>💡 คำแนะนำ:</b> หากระบบแจ้งว่าต้องยืนยันอีเมลก่อนล็อกอิน ให้ไปที่ Supabase Dashboard &rarr; <b>Authentication</b> &rarr; <b>Providers</b> &rarr; <b>Email</b> แล้วปิดสวิตช์ <b>Confirm email</b> เพื่อให้ครูที่เพิ่มใหม่ล็อกอินด้วยอีเมลและรหัสผ่านที่ตั้งให้ได้ทันทีครับ
+          </div>
+        </div>
+
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-bold text-sm">📋 รายชื่อผู้ดูแลระบบและครูทั้งหมดในระบบ (<span id="teachersTotalCount">0</span> คน)</h4>
+            <button type="button" onclick="loadTeachersList()" class="text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 px-3 py-1.5 rounded-lg font-medium">🔄 รีเฟรชรายชื่อ</button>
+          </div>
+          <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th class="px-3 py-2.5">ชื่อ-นามสกุล</th>
+                  <th class="px-3 py-2.5">อีเมล</th>
+                  <th class="px-3 py-2.5">ระดับสิทธิ์</th>
+                  <th class="px-3 py-2.5">สถานะ</th>
+                  <th class="px-3 py-2.5 text-right">จัดการสิทธิ์</th>
+                </tr>
+              </thead>
+              <tbody id="teachersTableBody" class="divide-y dark:divide-slate-700"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
   <!-- Modal: กราฟใยแมงมุมรายบุคคล (Radar Chart) -->
   <div id="radarModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeRadarModal()">
     <div class="card-surface rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl border">
@@ -594,6 +679,45 @@
 
       <div class="p-4 sm:p-6 overflow-y-auto bg-slate-200/80 flex-1">
         <div id="individualSheetPrintArea" class="space-y-6"></div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Modal: สร้างรอบแบบสอบถาม / ภาคเรียน / วิชาใหม่ -->
+  <div id="createSessionModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeCreateSessionModal()">
+    <div class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border dark:border-slate-700">
+      <div class="flex items-center justify-between border-b dark:border-slate-800 pb-3">
+        <h3 class="font-bold text-base">🗂️ สร้างรอบแบบสอบถามใหม่</h3>
+        <button type="button" onclick="closeCreateSessionModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">ชื่อรอบแบบสอบถาม / วิชา / ภาคเรียน *</label>
+          <input id="newSessTitle" type="text" placeholder="เช่น แบบสอบถามใครเอ่ย ภาคเรียนที่ 2/2569" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2.5 bg-white dark:bg-slate-800 outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">คำอธิบายสั้นๆ (แสดงใต้หัวข้อ)</label>
+          <input id="newSessSubtitle" type="text" value="เลือกชื่อเพื่อนตามความรู้สึกจริง" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2.5 bg-white dark:bg-slate-800 outline-none" />
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border dark:border-slate-700 space-y-2">
+          <div class="font-semibold text-slate-700 dark:text-slate-200">ข้อมูลเริ่มต้นของรอบใหม่:</div>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="newSessCopyQuestions" type="checkbox" checked class="rounded text-indigo-600" />
+            <span>คัดลอกชุดคำถามจากรอบปัจจุบันมาด้วย</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="newSessCopyStudents" type="checkbox" checked class="rounded text-indigo-600" />
+            <span>คัดลอกรายชื่อนักเรียน (และ PIN) จากรอบปัจจุบันมาด้วย</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeCreateSessionModal()" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium">ยกเลิก</button>
+        <button type="button" id="confirmCreateSessionBtn" onclick="createNewSession()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">สร้างรอบใหม่ทันที</button>
       </div>
     </div>
   </div>

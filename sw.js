@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v18-pdf-pagebreak';
+const CACHE_NAME = 'who-is-it-v20-rbac-3tier';
 const ASSETS = [
   './',
   './index.html',
