@@ -1629,6 +1629,8 @@ function buildSingleSurveySheetHtml(respObj, qList, nameMode, surveyTitle) {
   const studentFullName = isBlank ? '' : formatFullName(respObj);
   const studentClass = isBlank ? '' : (respObj.classroom || '');
   const studentNo = isBlank ? '' : (respObj.no || '');
+  const subtitleText = String(dashboardCache?.settings?.site_subtitle || 'เลือกชื่อเพื่อนตามความรู้สึกจริง').trim();
+  const totalQ = qList.length;
 
   const questionsHtml = qList.map((q, idx) => {
     let ansText = '';
@@ -1641,7 +1643,7 @@ function buildSingleSurveySheetHtml(respObj, qList, nameMode, surveyTitle) {
       }
     }
     return `
-      <div style="display:flex; align-items:flex-end; gap:6px; margin-bottom:7px; font-size:13.5px;">
+      <div style="display:flex; align-items:flex-end; gap:6px; margin-bottom:9px; font-size:13.5px;">
         <span style="white-space:nowrap;">${idx + 1}. ${escapeHtml(String(q.title || '').replace(/^\d+\.\s*/, ''))}</span>
         <span class="a4-dotted-line" style="flex:1; font-weight:600; color:#0f172a;">${escapeHtml(ansText)}</span>
       </div>
@@ -1649,31 +1651,45 @@ function buildSingleSurveySheetHtml(respObj, qList, nameMode, surveyTitle) {
   }).join('');
 
   return `
-    <div class="a4-survey-sheet">
-      <div style="text-align:center; margin-bottom:10px;">
-        <div style="font-size:16px; font-weight:700;">${escapeHtml(surveyTitle || 'แบบสอบถามใครเอ่ย')}</div>
-      </div>
-
-      <div style="font-size:13px; margin-bottom:14px;">
-        <div style="text-indent:2.2em;">
-          <b>คำชี้แจง</b> 1. ให้นักเรียนใส่ชื่อเพื่อน (กี่คนก็ได้) รวมทั้งตัวเอง ลงในข้อความต่าง ๆ ที่ตรงกับลักษณะของเพื่อนหรือลักษณะของนักเรียน
-        </div>
-        <div style="padding-left:4.6em; margin-top:2px;">
-          2. คำตอบที่นักเรียนตอบมาทุกข้อ จะได้รับการปกปิดไว้เป็นความลับ
-        </div>
-      </div>
-
-      <div style="display:flex; align-items:flex-end; gap:8px; font-size:13.5px; margin-bottom:18px;">
-        <span style="white-space:nowrap;">ชื่อ-นามสกุล</span>
-        <span class="a4-dotted-line" style="flex:1; font-weight:600; text-align:center;">${escapeHtml(studentFullName)}</span>
-        <span style="white-space:nowrap;">ชั้น</span>
-        <span class="a4-dotted-line" style="width:85px; font-weight:600; text-align:center;">${escapeHtml(studentClass)}</span>
-        <span style="white-space:nowrap;">เลขที่</span>
-        <span class="a4-dotted-line" style="width:55px; font-weight:600; text-align:center;">${escapeHtml(studentNo)}</span>
-      </div>
-
+    <div class="a4-survey-sheet" style="display:flex; flex-direction:column; justify-content:space-between;">
       <div>
-        ${questionsHtml}
+        <div style="text-align:center; padding-bottom:10px; margin-bottom:12px; border-bottom:1.5px solid #334155;">
+          <div style="font-size:17px; font-weight:700; letter-spacing:0.2px;">${escapeHtml(surveyTitle || 'แบบสอบถามใครเอ่ย')}</div>
+          ${subtitleText ? `<div style="font-size:12px; color:#475569; margin-top:2px;">${escapeHtml(subtitleText)}</div>` : ''}
+        </div>
+
+        <div style="font-size:13px; margin-bottom:14px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:8px 12px;">
+          <div style="text-indent:1.5em;">
+            <b>คำชี้แจง</b> 1. ให้นักเรียนใส่ชื่อเพื่อน (กี่คนก็ได้) รวมทั้งตัวเอง ลงในข้อความต่าง ๆ ที่ตรงกับลักษณะของเพื่อนหรือลักษณะของนักเรียน
+          </div>
+          <div style="padding-left:3.6em; margin-top:3px;">
+            2. คำตอบที่นักเรียนตอบมาทุกข้อ (รวม ${totalQ} ข้อ) จะได้รับการปกปิดไว้เป็นความลับและใช้เพื่อการส่งเสริมผู้เรียนเท่านั้น
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:flex-end; gap:8px; font-size:13.5px; margin-bottom:16px;">
+          <span style="white-space:nowrap; font-weight:600;">ชื่อ-นามสกุล</span>
+          <span class="a4-dotted-line" style="flex:1; font-weight:600; text-align:center;">${escapeHtml(studentFullName)}</span>
+          <span style="white-space:nowrap; font-weight:600;">ชั้น</span>
+          <span class="a4-dotted-line" style="width:82px; font-weight:600; text-align:center;">${escapeHtml(studentClass)}</span>
+          <span style="white-space:nowrap; font-weight:600;">เลขที่</span>
+          <span class="a4-dotted-line" style="width:52px; font-weight:600; text-align:center;">${escapeHtml(studentNo)}</span>
+        </div>
+
+        <div>
+          ${questionsHtml}
+        </div>
+      </div>
+
+      <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #94a3b8; display:flex; justify-content:space-between; align-items:flex-end; font-size:11.5px; color:#475569;">
+        <div>
+          <div>สถานะเอกสาร: ${isBlank ? 'แบบฟอร์มเปล่าสำหรับแจกนักเรียน' : 'บันทึกคำตอบจากระบบเรียบร้อยแล้ว'}</div>
+          <div style="margin-top:2px;">จำนวนข้อประเมินทั้งหมด: ${totalQ} ข้อ</div>
+        </div>
+        <div style="text-align:right;">
+          <div>ลงชื่อผู้ตรวจ/ครูประจำชั้น _______________________</div>
+          <div style="margin-top:4px;">วันที่ ____ / ____________ / ________</div>
+        </div>
       </div>
     </div>
   `;

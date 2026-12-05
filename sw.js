@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v39-fix-settings-buttons';
+const CACHE_NAME = 'who-is-it-v40-balanced-a4-sheet';
 const ASSETS = [
   './',
   './index.html',
