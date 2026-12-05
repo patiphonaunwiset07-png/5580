@@ -402,6 +402,67 @@ exception when duplicate_object then null;
 end $$;
 
 -- ฟังก์ชันตรวจสอบ PIN และ Check Constraints
+
+-- ตารางเก็บ PIN แยกต่างหาก (ไม่เปิดให้ anon อ่านหรือเขียนตรง)
+create table if not exists public.student_pins (
+  student_id bigint primary key references public.students(id) on delete cascade,
+  pin text not null default '1234',
+  updated_at timestamptz default now()
+);
+
+insert into public.student_pins (student_id, pin)
+select id, coalesce(nullif(trim(pin), ''), '1234')
+from public.students
+on conflict (student_id) do update set pin = excluded.pin;
+
+alter table public.student_pins enable row level security;
+
+drop policy if exists "Staff manage student pins" on public.student_pins;
+create policy "Staff manage student pins" on public.student_pins
+  for all to authenticated
+  using (
+    public.is_super_admin()
+    or exists (
+      select 1 from public.students st
+      join public.survey_sessions s on s.id = st.session_id
+      where st.id = student_pins.student_id
+        and public.is_active_staff()
+        and s.owner_id = auth.uid()
+    )
+  )
+  with check (
+    public.is_super_admin()
+    or exists (
+      select 1 from public.students st
+      join public.survey_sessions s on s.id = st.session_id
+      where st.id = student_pins.student_id
+        and public.is_active_staff()
+        and s.owner_id = auth.uid()
+    )
+  );
+
+create or replace function public.sync_student_pin()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.student_pins (student_id, pin)
+  values (new.id, coalesce(nullif(trim(new.pin), ''), '1234'))
+  on conflict (student_id) do update
+    set pin = excluded.pin,
+        updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_student_pin on public.students;
+create trigger trg_sync_student_pin
+  after insert or update of pin on public.students
+  for each row
+  execute function public.sync_student_pin();
+
 create or replace function public.check_student_pin(p_student_id bigint, p_pin text)
 returns boolean
 language sql
@@ -409,8 +470,8 @@ security definer
 set search_path = public
 as $$
   select exists (
-    select 1 from public.students
-    where id = p_student_id and trim(coalesce(pin, '')) = trim(coalesce(p_pin, ''))
+    select 1 from public.student_pins
+    where student_id = p_student_id and trim(pin) = trim(coalesce(p_pin, ''))
   );
 $$;
 

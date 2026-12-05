@@ -152,8 +152,7 @@ function mapStudentRow(s) {
     no: String(s.no || '').trim(),
     prefix: String(s.prefix || '').trim(),
     fullName: String(s.full_name || '').trim(),
-    nickname: String(s.nickname || '').trim(),
-    pin: String(s.pin || '').trim()
+    nickname: String(s.nickname || '').trim()
   };
 }
 
@@ -179,7 +178,7 @@ window.onload = async () => {
 
 async function fetchAllSurveyData(isInitial = false) {
   const [stRes, qRes, respRes, sessRes] = await Promise.all([
-    db.from('students').select('*').eq('session_id', activeSessionId).order('id', { ascending: true }),
+    db.from('students').select('id, session_id, classroom, no, prefix, full_name, nickname').eq('session_id', activeSessionId).order('id', { ascending: true }),
     db.from('questions').select('*').eq('session_id', activeSessionId).eq('is_active', true).order('sort_order', { ascending: true }),
     db.from('responses').select('full_name, classroom').eq('session_id', activeSessionId),
     db.from('survey_sessions').select('*').eq('id', activeSessionId).maybeSingle()
@@ -621,7 +620,7 @@ function buildPeerChoices() {
   });
 }
 
-function startSurvey() {
+async function startSurvey() {
   if (!selectedStudent) return showToast('กรุณาเลือกชื่อจริงของคุณก่อน', true);
   const useNick = appData.config.useNickname !== false;
   userNickname = useNick ? document.getElementById('nicknameInput').value.trim() : '';
@@ -630,8 +629,16 @@ function startSurvey() {
   if (appData.config.requireStudentPin) {
     const inputPin = document.getElementById('studentPinInput').value.trim();
     if (!inputPin) return showToast('กรุณากรอกรหัส PIN ยืนยันตัวตน', true);
-    if (selectedStudent.pin && inputPin !== String(selectedStudent.pin).trim()) {
-      return showToast('รหัส PIN ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', true);
+    try {
+      const { data: isPinValid, error: pinErr } = await db.rpc('check_student_pin', {
+        p_student_id: Number(selectedStudent.id),
+        p_pin: inputPin
+      });
+      if (pinErr || !isPinValid) {
+        return showToast('รหัส PIN ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', true);
+      }
+    } catch (_) {
+      return showToast('ไม่สามารถตรวจสอบรหัส PIN ได้ในขณะนี้', true);
     }
   }
 
@@ -921,8 +928,21 @@ async function loadMyStats(silent = false) {
 
   if (appData.config.requireStudentPin) {
     const pin = document.getElementById('myStatsPinInput').value.trim();
-    if (st.pin && pin !== String(st.pin).trim()) {
-      if (!silent) showToast('รหัส PIN ไม่ถูกต้อง', true);
+    if (!pin) {
+      if (!silent) showToast('กรุณากรอกรหัส PIN', true);
+      return;
+    }
+    try {
+      const { data: isPinValid, error: pinErr } = await db.rpc('check_student_pin', {
+        p_student_id: Number(st.id),
+        p_pin: pin
+      });
+      if (pinErr || !isPinValid) {
+        if (!silent) showToast('รหัส PIN ไม่ถูกต้อง', true);
+        return;
+      }
+    } catch (_) {
+      if (!silent) showToast('ไม่สามารถตรวจสอบรหัส PIN ได้ในขณะนี้', true);
       return;
     }
   }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v29-isolated-settings';
+const CACHE_NAME = 'who-is-it-v30-secure-pin-rpc';
 const ASSETS = [
   './',
   './index.html',
