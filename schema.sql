@@ -183,12 +183,3 @@ as $$
 $$;
 
 grant execute on function public.check_student_pin(bigint, text) to anon, authenticated;
-
--- ==============================================================================
--- ตรวจสอบความถูกต้องของข้อมูลระดับฐานข้อมูล (Check Constraints)
--- ==============================================================================
-do $$
-begin
-  alter table public.survey_settings add constraint chk_max_select_range check (max_select between 1 and 10);
-exception when duplicate_object then null;
-end $$;
