@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v16-corsfix';
+const CACHE_NAME = 'who-is-it-v13-line-grouped';
 const ASSETS = [
   './',
   './index.html',
