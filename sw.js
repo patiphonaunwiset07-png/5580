@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v30-secure-pin-rpc';
+const CACHE_NAME = 'who-is-it-v33-pin-gen-backup';
 const ASSETS = [
   './',
   './index.html',

@@ -433,22 +433,31 @@ function getDisplaySessionNum(sessionId) {
 }
 
 function renderSessionDropdown() {
-  const sel = document.getElementById('adminSessionSelect');
+  const pillsWrap = document.getElementById('adminSessionPills');
+  const hiddenInput = document.getElementById('adminSessionSelect');
   const badge = document.getElementById('adminSessionIdBadge');
   const delBtn = document.getElementById('deleteSessionBtn');
-  if (!sel) return;
+  if (!pillsWrap) return;
 
   const seqMap = getTeacherSessionNumberMap(teacherSessions);
-  sel.innerHTML = '';
-  teacherSessions.forEach(s => {
-    const opt = document.createElement('option');
-    opt.value = String(s.id);
+  if (hiddenInput) hiddenInput.value = String(activeAdminSessionId || '');
+
+  pillsWrap.innerHTML = teacherSessions.map(s => {
+    const isSelected = Number(s.id) === Number(activeAdminSessionId);
     const seqNo = seqMap.get(Number(s.id)) || 1;
-    const ownerTag = (currentAdminRole === 'super_admin' && s.owner_email) ? ` [${s.owner_email}]` : '';
-    opt.textContent = `#${seqNo} • ${s.title || 'แบบสอบถาม "ใครเอ่ย"'}${ownerTag}`;
-    if (s.id === activeAdminSessionId) opt.selected = true;
-    sel.appendChild(opt);
-  });
+    const rawTitle = String(s.title || 'แบบสอบถาม "ใครเอ่ย"').trim();
+    const shortOwner = (currentAdminRole === 'super_admin' && s.owner_email)
+      ? s.owner_email.split('@')[0]
+      : '';
+    const alreadyHasOwner = shortOwner && rawTitle.toLowerCase().includes(shortOwner.toLowerCase());
+    const ownerSuffix = (shortOwner && !alreadyHasOwner) ? ` · ${shortOwner}` : '';
+    const label = `#${seqNo} ${rawTitle}${ownerSuffix}`;
+    const btnClass = isSelected
+      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-indigo-400';
+
+    return `<button type="button" onclick="switchAdminSession('${escapeHtml(String(s.id))}')" title="${escapeHtml(label)}" class="shrink-0 px-3 py-1.5 rounded-xl border text-xs font-semibold transition whitespace-nowrap ${btnClass}">${escapeHtml(label)}</button>`;
+  }).join('');
 
   const activeSeq = seqMap.get(Number(activeAdminSessionId)) || 1;
   if (badge) badge.textContent = `รอบที่ #${activeSeq}`;
@@ -2161,6 +2170,73 @@ async function handleResetResponses() {
     loadDashboard();
   } catch (err) {
     showToast('ผิดพลาด: ' + err.message, true);
+  }
+}
+
+async function randomizeSessionStudentPins() {
+  const students = dashboardCache?.allStudents || [];
+  if (!students.length) {
+    return showToast('ยังไม่มีรายชื่อนักเรียนในรอบนี้', true);
+  }
+  const roomFilter = document.getElementById('classroomFilter')?.value || 'ALL';
+  const targets = (roomFilter && roomFilter !== 'ALL')
+    ? students.filter(s => (s.classroom || 'ทั่วไป') === roomFilter)
+    : students;
+
+  if (!targets.length) {
+    return showToast('ไม่พบนักเรียนในชั้น/ทับที่เลือก', true);
+  }
+
+  const scopeLabel = (roomFilter && roomFilter !== 'ALL') ? `ห้อง ${roomFilter}` : 'ทั้งรอบนี้';
+  if (!confirm(`ยืนยันสุ่มรหัส PIN 4 หลักใหม่ให้นักเรียน ${targets.length} คน (${scopeLabel})?`)) return;
+
+  try {
+    let updated = 0;
+    for (const st of targets) {
+      const nextPin = String(Math.floor(1000 + Math.random() * 9000));
+      const { error } = await db.from('students').update({ pin: nextPin }).eq('id', st.id);
+      if (error) throw error;
+      st.pin = nextPin;
+      updated += 1;
+    }
+    showToast(`สุ่มรหัส PIN 4 หลักใหม่เรียบร้อยแล้ว ${updated} คน`);
+    if (typeof renderFilteredStudents === 'function') renderFilteredStudents();
+  } catch (err) {
+    showToast('สุ่ม PIN ไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+async function exportSessionBackupJson() {
+  try {
+    const sessId = activeAdminSessionId || 1;
+    const [sessRes, stRes, qRes, respRes] = await Promise.all([
+      db.from('survey_sessions').select('*').eq('id', sessId).maybeSingle(),
+      db.from('students').select('*').eq('session_id', sessId).order('id', { ascending: true }),
+      db.from('questions').select('*').eq('session_id', sessId).order('sort_order', { ascending: true }),
+      db.from('responses').select('*').eq('session_id', sessId).order('id', { ascending: true })
+    ]);
+
+    const payload = {
+      exported_at: new Date().toISOString(),
+      session_id: sessId,
+      session: sessRes.data || null,
+      students: stRes.data || [],
+      questions: qRes.data || [],
+      responses: respRes.data || []
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `who-is-it-session-${sessId}-backup.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`สำรองข้อมูลรอบ #${typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(sessId) : sessId} เรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast('สำรองข้อมูลไม่สำเร็จ: ' + err.message, true);
   }
 }
 

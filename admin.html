@@ -68,9 +68,10 @@
         <div class="px-4 py-2.5 bg-indigo-50/80 dark:bg-indigo-950/40 border-b border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2 text-xs min-w-0">
             <span class="font-bold text-indigo-700 dark:text-indigo-300 shrink-0">🗂️ รอบแบบสอบถามของฉัน:</span>
-            <select id="adminSessionSelect" onchange="switchAdminSession(this.value)" class="rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1.5 bg-white dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100 outline-none max-w-[260px]">
-              <option value="1">กำลังโหลดรอบแบบสอบถาม...</option>
-            </select>
+            <div id="adminSessionPills" class="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+              <span class="text-[11px] text-slate-500">กำลังโหลดรอบแบบสอบถาม...</span>
+            </div>
+            <input type="hidden" id="adminSessionSelect" value="" />
             <span id="adminSessionIdBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold shrink-0">#1</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
@@ -251,6 +252,7 @@
             <h4 class="font-bold text-sm">📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)</h4>
             <div class="flex gap-3">
               <button type="button" onclick="openPinCardsModal()" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium">🪪 พิมพ์บัตร PIN ตัดแจก</button>
+              <button type="button" onclick="randomizeSessionStudentPins()" class="text-xs text-amber-600 hover:underline font-medium">🎲 สุ่ม PIN 4 หลักทั้งห้อง</button>
               <button type="button" onclick="exportStudentsPinSheet()" class="text-xs text-emerald-600 hover:underline font-medium">⬇️ โหลด Excel รายชื่อ+PIN</button>
               <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">ไฟล์ตัวอย่าง</button>
             </div>
@@ -513,14 +515,19 @@
           </button>
         </div>
 
-        <div class="bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-2xl p-4 flex items-center justify-between gap-3">
+        <div class="bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="font-bold text-rose-800 dark:text-rose-300 text-xs sm:text-sm">ล้างคำตอบทั้งหมด (เริ่มรอบใหม่)</div>
-            <div class="text-xs text-rose-600 dark:text-rose-400">ลบคำตอบเดิมทั้งหมด (รายชื่อนักเรียนและคำถามยังอยู่)</div>
+            <div class="font-bold text-rose-800 dark:text-rose-300 text-xs sm:text-sm">สำรองข้อมูลและล้างคำตอบของรอบนี้</div>
+            <div class="text-xs text-rose-600 dark:text-rose-400">แนะนำให้กดสำรองข้อมูลเก็บไว้ก่อนล้างคำตอบเดิม (รายชื่อนักเรียนและคำถามยังอยู่)</div>
           </div>
-          <button onclick="handleResetResponses()" class="shrink-0 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold">
-            🗑️ ล้างคำตอบ
-          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="exportSessionBackupJson()" class="bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition">
+              📦 สำรองข้อมูล (JSON)
+            </button>
+            <button type="button" onclick="handleResetResponses()" class="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition">
+              🗑️ ล้างคำตอบ
+            </button>
+          </div>
         </div>
       </div>
     </section>
