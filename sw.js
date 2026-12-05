@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v26-cascade-delete';
+const CACHE_NAME = 'who-is-it-v27-per-teacher-seq';
 const ASSETS = [
   './',
   './index.html',

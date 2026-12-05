@@ -413,23 +413,45 @@ async function initTeacherSessions(user) {
   renderSessionDropdown();
 }
 
+function getTeacherSessionNumberMap(sessions) {
+  // นับลำดับรอบ #1, #2, ... แยกตามครูแต่ละคน (owner_id)
+  const counters = new Map();
+  const map = new Map();
+  const ordered = [...(sessions || [])].sort((a, b) => Number(a.id) - Number(b.id));
+  ordered.forEach(s => {
+    const ownerKey = s.owner_id || s.owner_email || 'shared';
+    const nextSeq = (counters.get(ownerKey) || 0) + 1;
+    counters.set(ownerKey, nextSeq);
+    map.set(Number(s.id), nextSeq);
+  });
+  return map;
+}
+
+function getDisplaySessionNum(sessionId) {
+  const map = getTeacherSessionNumberMap(teacherSessions);
+  return map.get(Number(sessionId)) || 1;
+}
+
 function renderSessionDropdown() {
   const sel = document.getElementById('adminSessionSelect');
   const badge = document.getElementById('adminSessionIdBadge');
   const delBtn = document.getElementById('deleteSessionBtn');
   if (!sel) return;
 
+  const seqMap = getTeacherSessionNumberMap(teacherSessions);
   sel.innerHTML = '';
   teacherSessions.forEach(s => {
     const opt = document.createElement('option');
     opt.value = String(s.id);
+    const seqNo = seqMap.get(Number(s.id)) || 1;
     const ownerTag = (currentAdminRole === 'super_admin' && s.owner_email) ? ` [${s.owner_email}]` : '';
-    opt.textContent = `#${s.id} • ${s.title || 'แบบสอบถาม "ใครเอ่ย"'}${ownerTag}`;
+    opt.textContent = `#${seqNo} • ${s.title || 'แบบสอบถาม "ใครเอ่ย"'}${ownerTag}`;
     if (s.id === activeAdminSessionId) opt.selected = true;
     sel.appendChild(opt);
   });
 
-  if (badge) badge.textContent = `รหัสรอบ #${activeAdminSessionId}`;
+  const activeSeq = seqMap.get(Number(activeAdminSessionId)) || 1;
+  if (badge) badge.textContent = `รอบที่ #${activeSeq}`;
   if (delBtn) delBtn.classList.toggle('hidden', teacherSessions.length <= 1);
 }
 
@@ -444,7 +466,7 @@ async function switchAdminSession(newSessionId) {
   renderSessionDropdown();
   initQrTab();
   await loadDashboard();
-  showToast(`สลับไปยังรอบแบบสอบถาม #${activeAdminSessionId} แล้ว`);
+  showToast(`สลับไปยังรอบที่ #${getDisplaySessionNum(activeAdminSessionId)} แล้ว`);
 }
 
 function openCreateSessionModal() {
