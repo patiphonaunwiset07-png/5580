@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v27-per-teacher-seq';
+const CACHE_NAME = 'who-is-it-v28-direct-session-link';
 const ASSETS = [
   './',
   './index.html',

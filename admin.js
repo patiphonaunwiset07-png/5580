@@ -452,6 +452,10 @@ function renderSessionDropdown() {
 
   const activeSeq = seqMap.get(Number(activeAdminSessionId)) || 1;
   if (badge) badge.textContent = `รอบที่ #${activeSeq}`;
+  const frontLink = document.getElementById('goSurveyFrontLink');
+  if (frontLink && typeof getSurveyFrontUrl === 'function') {
+    frontLink.href = getSurveyFrontUrl('ALL');
+  }
   if (delBtn) delBtn.classList.toggle('hidden', teacherSessions.length <= 1);
 }
 
@@ -1926,7 +1930,7 @@ function exportRawCSV() {
 function getSurveyFrontUrl(room = 'ALL') {
   const base = window.location.href.split('?')[0].split('#')[0].replace('admin.html', 'index.html');
   const params = new URLSearchParams();
-  if (activeAdminSessionId && activeAdminSessionId !== 1) {
+  if (activeAdminSessionId) {
     params.set('session', String(activeAdminSessionId));
   }
   if (room && room !== 'ALL') {
