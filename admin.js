@@ -115,6 +115,7 @@ async function loadTeachersList() {
     if (error) throw error;
     allTeachersCache = data || [];
     renderTeachersTable();
+    renderSessionDropdown();
   } catch (err) {
     console.warn('loadTeachersList:', err.message);
   }
@@ -432,32 +433,49 @@ function getDisplaySessionNum(sessionId) {
   return map.get(Number(sessionId)) || 1;
 }
 
+function getTeacherDisplayNameForSession(s) {
+  const ownerId = s?.owner_id || '';
+  const ownerEmail = String(s?.owner_email || '').trim().toLowerCase();
+
+  if (Array.isArray(allTeachersCache) && allTeachersCache.length > 0) {
+    const matched = allTeachersCache.find(t =>
+      (ownerId && t.user_id === ownerId) ||
+      (ownerEmail && String(t.email || '').trim().toLowerCase() === ownerEmail)
+    );
+    if (matched && String(matched.full_name || '').trim()) {
+      return String(matched.full_name).trim();
+    }
+  }
+
+  if (currentAdminUser && ((ownerId && currentAdminUser.id === ownerId) || (ownerEmail && String(currentAdminUser.email || '').trim().toLowerCase() === ownerEmail))) {
+    const metaName = currentAdminUser.user_metadata?.full_name || currentAdminUser.user_metadata?.name;
+    if (metaName && String(metaName).trim()) return String(metaName).trim();
+  }
+
+  if (ownerEmail) return ownerEmail.split('@')[0];
+  return '';
+}
+
 function renderSessionDropdown() {
-  const pillsWrap = document.getElementById('adminSessionPills');
-  const hiddenInput = document.getElementById('adminSessionSelect');
+  const sel = document.getElementById('adminSessionSelect');
   const badge = document.getElementById('adminSessionIdBadge');
   const delBtn = document.getElementById('deleteSessionBtn');
-  if (!pillsWrap) return;
+  if (!sel) return;
 
   const seqMap = getTeacherSessionNumberMap(teacherSessions);
-  if (hiddenInput) hiddenInput.value = String(activeAdminSessionId || '');
-
-  pillsWrap.innerHTML = teacherSessions.map(s => {
-    const isSelected = Number(s.id) === Number(activeAdminSessionId);
+  sel.innerHTML = '';
+  teacherSessions.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = String(s.id);
     const seqNo = seqMap.get(Number(s.id)) || 1;
     const rawTitle = String(s.title || 'แบบสอบถาม "ใครเอ่ย"').trim();
-    const shortOwner = (currentAdminRole === 'super_admin' && s.owner_email)
-      ? s.owner_email.split('@')[0]
-      : '';
-    const alreadyHasOwner = shortOwner && rawTitle.toLowerCase().includes(shortOwner.toLowerCase());
-    const ownerSuffix = (shortOwner && !alreadyHasOwner) ? ` · ${shortOwner}` : '';
-    const label = `#${seqNo} ${rawTitle}${ownerSuffix}`;
-    const btnClass = isSelected
-      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 hover:border-indigo-400';
-
-    return `<button type="button" onclick="switchAdminSession('${escapeHtml(String(s.id))}')" title="${escapeHtml(label)}" class="shrink-0 px-3 py-1.5 rounded-xl border text-xs font-semibold transition whitespace-nowrap ${btnClass}">${escapeHtml(label)}</button>`;
-  }).join('');
+    const teacherName = getTeacherDisplayNameForSession(s);
+    const alreadyHasName = teacherName && rawTitle.toLowerCase().includes(teacherName.toLowerCase());
+    const teacherSuffix = (teacherName && !alreadyHasName) ? ` ${teacherName}` : '';
+    opt.textContent = `#${seqNo} • ${rawTitle}${teacherSuffix}`;
+    if (s.id === activeAdminSessionId) opt.selected = true;
+    sel.appendChild(opt);
+  });
 
   const activeSeq = seqMap.get(Number(activeAdminSessionId)) || 1;
   if (badge) badge.textContent = `รอบที่ #${activeSeq}`;
@@ -2216,9 +2234,17 @@ async function exportSessionBackupJson() {
       db.from('responses').select('*').eq('session_id', sessId).order('id', { ascending: true })
     ]);
 
+    const sessionTitle = String(sessRes.data?.title || '').trim();
+    const safeTitle = (sessionTitle || `session-${sessId}`)
+      .replace(/[\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+
     const payload = {
       exported_at: new Date().toISOString(),
       session_id: sessId,
+      session_title: sessionTitle || null,
       session: sessRes.data || null,
       students: stRes.data || [],
       questions: qRes.data || [],
@@ -2229,14 +2255,138 @@ async function exportSessionBackupJson() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `who-is-it-session-${sessId}-backup.json`;
+    a.download = `who-is-it-${safeTitle}-backup.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    showToast(`สำรองข้อมูลรอบ #${typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(sessId) : sessId} เรียบร้อยแล้ว`);
+    const seqDisplay = typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(sessId) : sessId;
+    const labelText = sessionTitle ? `รอบ #${seqDisplay} (${sessionTitle})` : `รอบ #${seqDisplay}`;
+    showToast(`สำรองข้อมูล${labelText} เรียบร้อยแล้ว`);
   } catch (err) {
     showToast('สำรองข้อมูลไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+function triggerRestoreBackupJson() {
+  const input = document.getElementById('restoreBackupFileInput');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+async function handleRestoreBackupJson(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+
+  try {
+    const rawText = await file.text();
+    const data = JSON.parse(rawText);
+    if (!data || (!Array.isArray(data.students) && !Array.isArray(data.questions) && !Array.isArray(data.responses))) {
+      return showToast('ไฟล์สำรองข้อมูลไม่ถูกต้องหรือไม่มีข้อมูลที่กู้คืนได้', true);
+    }
+
+    const sessId = activeAdminSessionId || 1;
+    const seqNo = typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(sessId) : sessId;
+    const stCount = (data.students || []).length;
+    const qCount = (data.questions || []).length;
+    const respCount = (data.responses || []).length;
+
+    const backupTitle = String(data.session_title || data.session?.title || '').trim();
+    const titleLine = backupTitle ? `- ชื่อรอบในไฟล์: ${backupTitle}
+` : '';
+    if (!confirm(`ยืนยันกู้คืนข้อมูลจากไฟล์ "${file.name}" ลงสู่ รอบที่ #${seqNo}?
+
+${titleLine}- นักเรียน: ${stCount} คน
+- คำถาม: ${qCount} ข้อ
+- คำตอบ: ${respCount} ชุด
+
+ข้อมูลเดิมในรอบนี้จะถูกแทนที่ด้วยข้อมูลจากไฟล์สำรอง`)) {
+      return;
+    }
+
+    if (data.session && typeof data.session === 'object') {
+      const sessPatch = {
+        title: data.session.title || undefined,
+        subtitle: data.session.subtitle ?? undefined,
+        is_open: data.session.is_open !== undefined ? Boolean(data.session.is_open) : undefined,
+        max_select: data.session.max_select ? Math.max(1, Math.min(10, Number(data.session.max_select))) : undefined,
+        allow_self_vote: data.session.allow_self_vote !== undefined ? Boolean(data.session.allow_self_vote) : undefined,
+        allow_duplicate_submit: data.session.allow_duplicate_submit !== undefined ? Boolean(data.session.allow_duplicate_submit) : undefined,
+        require_student_pin: data.session.require_student_pin !== undefined ? Boolean(data.session.require_student_pin) : undefined,
+        prevent_same_vote_all: data.session.prevent_same_vote_all !== undefined ? Boolean(data.session.prevent_same_vote_all) : undefined,
+        use_nickname: data.session.use_nickname !== undefined ? Boolean(data.session.use_nickname) : undefined,
+        allow_my_stats: data.session.allow_my_stats !== undefined ? Boolean(data.session.allow_my_stats) : undefined,
+        close_at: data.session.close_at !== undefined ? data.session.close_at : undefined,
+        allow_text_answer: data.session.allow_text_answer !== undefined ? Boolean(data.session.allow_text_answer) : undefined
+      };
+      Object.keys(sessPatch).forEach(k => { if (sessPatch[k] === undefined) delete sessPatch[k]; });
+      if (Object.keys(sessPatch).length > 0) {
+        const { error: sessErr } = await db.from('survey_sessions').update(sessPatch).eq('id', sessId);
+        if (sessErr) throw sessErr;
+      }
+    }
+
+    // ลบข้อมูลเดิมของรอบนี้ก่อนแทนที่
+    const [delResp, delQ, delSt] = await Promise.all([
+      db.from('responses').delete().eq('session_id', sessId),
+      db.from('questions').delete().eq('session_id', sessId),
+      db.from('students').delete().eq('session_id', sessId)
+    ]);
+    if (delResp.error) throw delResp.error;
+    if (delQ.error) throw delQ.error;
+    if (delSt.error) throw delSt.error;
+
+    if (stCount > 0) {
+      const stRows = data.students.map((s, idx) => ({
+        session_id: sessId,
+        classroom: s.classroom || 'ทั่วไป',
+        no: String(s.no || idx + 1),
+        prefix: s.prefix || '',
+        full_name: s.full_name || s.fullName || '',
+        nickname: s.nickname || '',
+        pin: String(s.pin || '1234')
+      })).filter(r => r.full_name.trim());
+      if (stRows.length > 0) {
+        const { error: insStErr } = await db.from('students').insert(stRows);
+        if (insStErr) throw insStErr;
+      }
+    }
+
+    if (qCount > 0) {
+      const qRows = data.questions.map((q, idx) => ({
+        session_id: sessId,
+        sort_order: Number(q.sort_order || idx + 1),
+        title: q.title || '',
+        badge_title: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น',
+        is_active: q.is_active !== false
+      })).filter(r => r.title.trim());
+      if (qRows.length > 0) {
+        const { error: insQErr } = await db.from('questions').insert(qRows);
+        if (insQErr) throw insQErr;
+      }
+    }
+
+    if (respCount > 0) {
+      const respRows = data.responses.map(r => ({
+        session_id: sessId,
+        classroom: r.classroom || 'ทั่วไป',
+        no: String(r.no || ''),
+        prefix: r.prefix || '',
+        full_name: r.full_name || r.fullName || '',
+        nickname: r.nickname || '',
+        answers: r.answers || {}
+      })).filter(r => r.full_name.trim() && r.answers);
+      if (respRows.length > 0) {
+        const { error: insRespErr } = await db.from('responses').insert(respRows);
+        if (insRespErr) throw insRespErr;
+      }
+    }
+
+    showToast(`กู้คืนข้อมูลเข้าสู่ รอบที่ #${seqNo} เรียบร้อยแล้ว`);
+    if (typeof loadDashboard === 'function') await loadDashboard();
+  } catch (err) {
+    showToast('กู้คืนข้อมูลไม่สำเร็จ: ' + err.message, true);
   }
 }
 

@@ -68,10 +68,9 @@
         <div class="px-4 py-2.5 bg-indigo-50/80 dark:bg-indigo-950/40 border-b border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2 text-xs min-w-0">
             <span class="font-bold text-indigo-700 dark:text-indigo-300 shrink-0">🗂️ รอบแบบสอบถามของฉัน:</span>
-            <div id="adminSessionPills" class="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
-              <span class="text-[11px] text-slate-500">กำลังโหลดรอบแบบสอบถาม...</span>
-            </div>
-            <input type="hidden" id="adminSessionSelect" value="" />
+            <select id="adminSessionSelect" onchange="switchAdminSession(this.value)" class="rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1.5 bg-white dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100 outline-none max-w-[260px]">
+              <option value="1">กำลังโหลดรอบแบบสอบถาม...</option>
+            </select>
             <span id="adminSessionIdBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold shrink-0">#1</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
@@ -524,6 +523,10 @@
             <button type="button" onclick="exportSessionBackupJson()" class="bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition">
               📦 สำรองข้อมูล (JSON)
             </button>
+            <button type="button" onclick="triggerRestoreBackupJson()" class="bg-sky-600 hover:bg-sky-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition">
+              ♻️ กู้คืนไฟล์สำรอง (.json)
+            </button>
+            <input id="restoreBackupFileInput" type="file" accept=".json,application/json" onchange="handleRestoreBackupJson(event)" class="hidden" />
             <button type="button" onclick="handleResetResponses()" class="bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition">
               🗑️ ล้างคำตอบ
             </button>

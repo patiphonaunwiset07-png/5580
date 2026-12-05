@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v33-pin-gen-backup';
+const CACHE_NAME = 'who-is-it-v37-backup-session-name';
 const ASSETS = [
   './',
   './index.html',
