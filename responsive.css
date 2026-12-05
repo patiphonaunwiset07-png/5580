@@ -68,3 +68,64 @@
     display: none !important;
   }
 }
+
+
+.a4-survey-sheet {
+  background: #FFFFFF;
+  color: #000000;
+  width: 100%;
+  max-width: 210mm;
+  min-height: 280mm;
+  margin: 0 auto;
+  padding: 18mm 20mm;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  font-family: 'Prompt', sans-serif;
+  line-height: 1.65;
+}
+
+.a4-dotted-line {
+  display: inline-block;
+  border-bottom: 1px dotted #334155;
+  min-height: 1.35em;
+  padding: 0 6px;
+  vertical-align: bottom;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm 15mm;
+  }
+  body.printing-sheets #printArea,
+  body.printing-sheets #printArea *,
+  body.printing-sheets #certPrintArea,
+  body.printing-sheets #certPrintArea *,
+  body.printing-sheets #pinPrintArea,
+  body.printing-sheets #pinPrintArea * {
+    visibility: hidden !important;
+  }
+  body.printing-sheets #individualSheetPrintArea,
+  body.printing-sheets #individualSheetPrintArea * {
+    visibility: visible !important;
+  }
+  body.printing-sheets #individualSheetPrintArea {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #FFFFFF !important;
+  }
+  body.printing-sheets .a4-survey-sheet {
+    box-shadow: none !important;
+    max-width: 100% !important;
+    min-height: auto !important;
+    padding: 4mm 6mm !important;
+    margin: 0 !important;
+    page-break-after: always;
+    break-after: page;
+  }
+  body.printing-sheets .a4-survey-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

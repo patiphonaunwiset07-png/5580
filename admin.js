@@ -464,7 +464,8 @@ function renderFilteredResponses() {
         <td class="px-3 py-2 font-medium">${formatFullName(r)}</td>
         <td class="px-3 py-2 text-indigo-600 dark:text-indigo-400 font-medium">${r.nickname || '-'}</td>
         <td class="px-3 py-2 text-right">
-          <button onclick="deleteSingleResponse(${r.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
+          <button onclick="openIndividualPdfModal(${Number(r.id)})" class="text-indigo-600 dark:text-indigo-400 hover:underline text-xs mr-2.5 font-medium">📄 ใบตอบ PDF</button>
+          <button onclick="deleteSingleResponse(${Number(r.id)})" class="text-rose-600 hover:underline text-xs">ลบ</button>
         </td>
       </tr>
     `);
@@ -976,6 +977,159 @@ function printPinCards() {
   window.print();
   setTimeout(() => document.body.classList.remove('printing-pins'), 500);
 }
+
+function formatAnswerPersonLabel(rawToken, nameMode) {
+  const clean = String(rawToken || '').trim();
+  if (!clean || clean === 'ไม่มีใครตรงกับข้อนี้') return clean;
+  if (!dashboardCache || !Array.isArray(dashboardCache.allStudents)) return clean;
+
+  const matched = dashboardCache.allStudents.find(s =>
+    (s.nickname && s.nickname.trim() === clean) ||
+    (s.full_name && s.full_name.trim() === clean) ||
+    (formatFullName(s).trim() === clean)
+  );
+  if (!matched) return clean;
+
+  const full = formatFullName(matched).trim();
+  const nick = (matched.nickname || '').trim();
+
+  if (nameMode === 'FULL_ONLY') return full || clean;
+  if (nameMode === 'NICK_ONLY') return nick || full || clean;
+  if (full && nick && full !== nick) return `${full} (${nick})`;
+  return full || nick || clean;
+}
+
+function buildSingleSurveySheetHtml(respObj, qList, nameMode, surveyTitle) {
+  const isBlank = !respObj;
+  const studentFullName = isBlank ? '' : formatFullName(respObj);
+  const studentClass = isBlank ? '' : (respObj.classroom || '');
+  const studentNo = isBlank ? '' : (respObj.no || '');
+
+  const questionsHtml = qList.map((q, idx) => {
+    let ansText = '';
+    if (!isBlank && Array.isArray(respObj.answers)) {
+      const rawAns = respObj.answers[idx];
+      if (Array.isArray(rawAns)) {
+        ansText = rawAns.map(tok => formatAnswerPersonLabel(tok, nameMode)).filter(Boolean).join(', ');
+      } else if (typeof rawAns === 'string') {
+        ansText = rawAns.trim();
+      }
+    }
+    return `
+      <div style="display:flex; align-items:flex-end; gap:6px; margin-bottom:7px; font-size:13.5px;">
+        <span style="white-space:nowrap;">${idx + 1}. ${escapeHtml(q.title)}</span>
+        <span class="a4-dotted-line" style="flex:1; font-weight:600; color:#0f172a;">${escapeHtml(ansText)}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="a4-survey-sheet">
+      <div style="text-align:center; margin-bottom:10px;">
+        <div style="font-size:16px; font-weight:700;">${escapeHtml(surveyTitle || 'แบบสอบถามใครเอ่ย')}</div>
+      </div>
+
+      <div style="font-size:13px; margin-bottom:14px;">
+        <div style="text-indent:2.2em;">
+          <b>คำชี้แจง</b> 1. ให้นักเรียนใส่ชื่อเพื่อน (กี่คนก็ได้) รวมทั้งตัวเอง ลงในข้อความต่าง ๆ ที่ตรงกับลักษณะของเพื่อนหรือลักษณะของนักเรียน
+        </div>
+        <div style="padding-left:4.6em; margin-top:2px;">
+          2. คำตอบที่นักเรียนตอบมาทุกข้อ จะได้รับการปกปิดไว้เป็นความลับ
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:flex-end; gap:8px; font-size:13.5px; margin-bottom:18px;">
+        <span style="white-space:nowrap;">ชื่อ-นามสกุล</span>
+        <span class="a4-dotted-line" style="flex:1; font-weight:600; text-align:center;">${escapeHtml(studentFullName)}</span>
+        <span style="white-space:nowrap;">ชั้น</span>
+        <span class="a4-dotted-line" style="width:85px; font-weight:600; text-align:center;">${escapeHtml(studentClass)}</span>
+        <span style="white-space:nowrap;">เลขที่</span>
+        <span class="a4-dotted-line" style="width:55px; font-weight:600; text-align:center;">${escapeHtml(studentNo)}</span>
+      </div>
+
+      <div>
+        ${questionsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function openIndividualPdfModal(preselectResponseId = null) {
+  if (!dashboardCache) return showToast('กรุณารอโหลดข้อมูลสักครู่', true);
+  const sel = document.getElementById('indSheetTargetSelect');
+  if (!sel) return;
+
+  const sortedResponses = [...dashboardCache.responses].sort((a, b) => {
+    const rCmp = (a.classroom || '').localeCompare(b.classroom || '', 'th');
+    if (rCmp !== 0) return rCmp;
+    return (parseInt(a.no, 10) || 9999) - (parseInt(b.no, 10) || 9999);
+  });
+
+  sel.innerHTML = `
+    <option value="ALL_ROOM">ทุกคนที่ส่งแล้ว (${sortedResponses.length} คน - หน้าละ 1 คน)</option>
+    <option value="BLANK">แบบฟอร์มเปล่า (สำหรับพิมพ์แจกเขียน)</option>
+  `;
+
+  sortedResponses.forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = String(r.id);
+    const roomTag = r.classroom ? `[${r.classroom}] ` : '';
+    const noTag = r.no ? `เลขที่ ${r.no} ` : '';
+    opt.textContent = `${roomTag}${noTag}${formatFullName(r)}${r.nickname ? ' (' + r.nickname + ')' : ''}`;
+    if (preselectResponseId !== null && String(r.id) === String(preselectResponseId)) {
+      opt.selected = true;
+    }
+    sel.appendChild(opt);
+  });
+
+  renderIndividualSheetsPreview();
+  document.getElementById('individualPdfModal').classList.remove('hidden');
+}
+
+function closeIndividualPdfModal() {
+  document.getElementById('individualPdfModal')?.classList.add('hidden');
+}
+
+function renderIndividualSheetsPreview() {
+  if (!dashboardCache) return;
+  const targetVal = document.getElementById('indSheetTargetSelect')?.value || 'ALL_ROOM';
+  const nameMode = document.getElementById('indSheetNameMode')?.value || 'FULL_AND_NICK';
+  const qList = dashboardCache.activeQuestions || [];
+  const surveyTitle = (document.getElementById('setSiteTitle')?.value || '').trim() || 'แบบสอบถามใครเอ่ย';
+  const container = document.getElementById('individualSheetPrintArea');
+  if (!container) return;
+
+  if (targetVal === 'BLANK') {
+    container.innerHTML = buildSingleSurveySheetHtml(null, qList, nameMode, surveyTitle);
+    return;
+  }
+
+  const sortedResponses = [...dashboardCache.responses].sort((a, b) => {
+    const rCmp = (a.classroom || '').localeCompare(b.classroom || '', 'th');
+    if (rCmp !== 0) return rCmp;
+    return (parseInt(a.no, 10) || 9999) - (parseInt(b.no, 10) || 9999);
+  });
+
+  const listToRender = targetVal === 'ALL_ROOM'
+    ? sortedResponses
+    : sortedResponses.filter(r => String(r.id) === String(targetVal));
+
+  if (listToRender.length === 0) {
+    container.innerHTML = '<div class="bg-white rounded-xl p-8 text-center text-sm text-slate-500">ยังไม่มีข้อมูลคำตอบในห้องที่เลือก</div>';
+    return;
+  }
+
+  container.innerHTML = listToRender
+    .map(r => buildSingleSurveySheetHtml(r, qList, nameMode, surveyTitle))
+    .join('');
+}
+
+function printIndividualSheets() {
+  document.body.classList.add('printing-sheets');
+  window.print();
+  setTimeout(() => document.body.classList.remove('printing-sheets'), 600);
+}
+
 
 async function addSingleStudent() {
   const classroom = document.getElementById('addStClass').value.trim() || 'ทั่วไป';

@@ -4,16 +4,16 @@
   <meta charset="UTF-8" />
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://api.qrserver.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://api.qrserver.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://api.qrserver.com https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://api.qrserver.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover" />
   <title>ระบบจัดการครู Pro - แบบสอบถามใครเอ่ย</title>
   <link rel="manifest" href="manifest.json" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin="anonymous"></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="app.css" />
   <link rel="stylesheet" href="responsive.css" />
@@ -182,6 +182,7 @@
             <h4 class="font-bold text-sm">📝 รายการคำตอบรายคน (<span id="respTotalCount">0</span> คน)</h4>
             <div class="flex flex-wrap gap-2 items-center">
               <input id="respSearchInput" type="text" oninput="renderFilteredResponses()" placeholder="🔍 ค้นหาชื่อ/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+              <button onclick="openIndividualPdfModal()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">🖨️ พิมพ์ใบตอบรายคน (PDF)</button>
               <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ ดาวน์โหลด Excel</button>
             </div>
           </div>
@@ -557,6 +558,42 @@
       </div>
       <div class="p-5 overflow-y-auto">
         <div id="pinPrintArea" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </div>
+    </div>
+  </div>
+
+  
+  <!-- Modal: พิมพ์แบบสอบถามรายบุคคล (รูปแบบเอกสาร A4 PDF) -->
+  <div id="individualPdfModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeIndividualPdfModal()">
+    <div class="bg-white text-slate-900 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-4 sm:px-5 py-3.5 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2 no-print">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">📄 พิมพ์ใบแบบสอบถามรายบุคคล (รูปแบบเอกสาร A4 / PDF)</h3>
+          <p class="text-[11px] text-slate-500">เลือกพิมพ์รายคน พิมพ์ทั้งห้อง (หน้าละ 1 คน) หรือพิมพ์แบบฟอร์มเปล่า</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="printIndividualSheets()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded-lg text-xs font-semibold shadow-sm">🖨️ พิมพ์ / บันทึก PDF</button>
+          <button type="button" onclick="closeIndividualPdfModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none px-1">&times;</button>
+        </div>
+      </div>
+
+      <div class="px-4 sm:px-5 py-2.5 border-b bg-white flex flex-wrap items-center gap-2 text-xs no-print">
+        <label class="font-semibold text-slate-700">เลือกข้อมูล:</label>
+        <select id="indSheetTargetSelect" onchange="renderIndividualSheetsPreview()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-800 max-w-xs outline-none">
+          <option value="ALL_ROOM">ทุกคนที่ส่งแล้ว (ตามห้องที่เลือก)</option>
+          <option value="BLANK">แบบฟอร์มเปล่า (ไม่มีคำตอบ)</option>
+        </select>
+
+        <label class="font-semibold text-slate-700 ml-1">รูปแบบชื่อที่ตอบ:</label>
+        <select id="indSheetNameMode" onchange="renderIndividualSheetsPreview()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-800 outline-none">
+          <option value="FULL_AND_NICK">ชื่อจริง-นามสกุล (ชื่อเล่น)</option>
+          <option value="NICK_ONLY">ชื่อเล่นอย่างเดียว (ตามที่เลือก)</option>
+          <option value="FULL_ONLY">ชื่อจริง-นามสกุลอย่างเดียว</option>
+        </select>
+      </div>
+
+      <div class="p-4 sm:p-6 overflow-y-auto bg-slate-200/80 flex-1">
+        <div id="individualSheetPrintArea" class="space-y-6"></div>
       </div>
     </div>
   </div>

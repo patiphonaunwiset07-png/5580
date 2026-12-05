@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v13-line-grouped';
+const CACHE_NAME = 'who-is-it-v17-pdf-sheet';
 const ASSETS = [
   './',
   './index.html',
