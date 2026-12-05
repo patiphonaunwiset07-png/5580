@@ -327,6 +327,9 @@ async function deleteTeacherAccount(userId, email, fullName) {
       const { error: delRoleErr } = await db.from('user_roles').delete().eq('user_id', userId);
       if (delRoleErr) throw delRoleErr;
       await db.from('survey_sessions').delete().eq('owner_id', userId);
+      if (email) {
+        await db.from('survey_sessions').delete().eq('owner_email', email).neq('id', 1);
+      }
       showToast(`ลบสิทธิ์ "${label}" ออกจากระบบแล้ว (หากต้องการลบอีเมลออกจาก Auth ให้รัน schema.sql ล่าสุด)`);
     } else {
       showToast(`ลบบัญชี "${label}" ออกจากระบบเรียบร้อยแล้ว`);
