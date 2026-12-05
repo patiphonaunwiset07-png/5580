@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v22-pin-qr';
+const CACHE_NAME = 'who-is-it-v25-teacher-pad2-pass';
 const ASSETS = [
   './',
   './index.html',

@@ -167,20 +167,49 @@ function renderTeachersTable() {
   }).join('');
 }
 
+function generateAutoTeacherPassword() {
+  // นับจำนวนครู/ผู้ใช้ที่มีอยู่แล้วเพื่อรันเลข 2 หลักต่อจากเดิม (เช่น Teacher@01, Teacher@02, ...)
+  const existingCount = Array.isArray(allTeachersCache) ? allTeachersCache.length : 0;
+  let nextNum = existingCount + 1;
+  const usedPasswords = new Set(
+    Array.from(document.querySelectorAll('[data-generated-pw]')).map(el => el.dataset.generatedPw)
+  );
+  const formatSeq = (n) => `Teacher@${String(n).padStart(2, '0')}`;
+  let candidate = formatSeq(nextNum);
+  while (usedPasswords.has(candidate)) {
+    nextNum += 1;
+    candidate = formatSeq(nextNum);
+  }
+  return candidate;
+}
+
+let lastCreatedTeacherShareText = '';
+
+function copyCreatedTeacherCred() {
+  if (!lastCreatedTeacherShareText) return;
+  navigator.clipboard.writeText(lastCreatedTeacherShareText).then(() => {
+    showToast('คัดลอกอีเมลและรหัสผ่านเรียบร้อยแล้ว');
+  });
+}
+
 async function createTeacherAccount() {
   if (currentAdminRole !== 'super_admin') {
     return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มบัญชีครูได้', true);
   }
   const fullName = (document.getElementById('newTeacherName')?.value || '').trim();
   const email = (document.getElementById('newTeacherEmail')?.value || '').trim().toLowerCase();
-  const password = (document.getElementById('newTeacherPassword')?.value || '').trim();
+  let password = (document.getElementById('newTeacherPassword')?.value || '').trim();
   const role = document.getElementById('newTeacherRole')?.value || 'teacher';
 
-  if (!fullName || !email || !password) {
-    return showToast('กรุณากรอกชื่อครู อีเมล และรหัสผ่านให้ครบ', true);
+  if (!fullName || !email) {
+    return showToast('กรุณากรอกชื่อครูและอีเมลให้ครบ', true);
   }
-  if (password.length < 6) {
-    return showToast('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร', true);
+  let isAutoPass = false;
+  if (!password) {
+    password = generateAutoTeacherPassword();
+    isAutoPass = true;
+  } else if (password.length < 6) {
+    return showToast('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร (หรือเว้นว่างเพื่อให้ระบบตั้งอัตโนมัติ)', true);
   }
 
   const btn = document.getElementById('createTeacherBtn');
@@ -238,10 +267,20 @@ async function createTeacherAccount() {
     document.getElementById('newTeacherEmail').value = '';
     document.getElementById('newTeacherPassword').value = '';
 
+    const adminUrl = window.location.href.split('?')[0].split('#')[0];
+    lastCreatedTeacherShareText = `บัญชีเข้าใช้งานระบบแบบสอบถาม "ใครเอ่ย" (${fullName})\n🔗 ลิงก์: ${adminUrl}\n📧 อีเมล: ${email}\n🔑 รหัสผ่าน: ${password}`;
+    const credBox = document.getElementById('createdTeacherCredBox');
+    const credText = document.getElementById('createdTeacherCredText');
+    if (credBox && credText) {
+      credBox.dataset.generatedPw = password;
+      credText.textContent = `ชื่อ: ${fullName} | อีเมล: ${email} | รหัสผ่าน${isAutoPass ? ' (สุ่มอัตโนมัติ)' : ''}: ${password}`;
+      credBox.classList.remove('hidden');
+    }
+
     await loadTeachersList();
     const { data: { user } } = await db.auth.getUser();
     await initTeacherSessions(user || currentAdminUser);
-    showToast(`เพิ่มบัญชี "${fullName}" (${role === 'super_admin' ? 'ผู้ดูแลระบบ' : 'ครู'}) เรียบร้อยแล้ว`);
+    showToast(`เพิ่มบัญชี "${fullName}" เรียบร้อย (รหัสผ่าน: ${password})`);
   } catch (err) {
     showToast('เพิ่มบัญชีไม่สำเร็จ: ' + err.message, true);
   } finally {

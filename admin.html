@@ -544,8 +544,8 @@
               <input id="newTeacherEmail" type="email" placeholder="teacher@school.ac.th" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
             </div>
             <div>
-              <label class="block font-semibold mb-1">รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัว) *</label>
-              <input id="newTeacherPassword" type="text" placeholder="เช่น Teacher@123" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+              <label class="block font-semibold mb-1">รหัสผ่านเริ่มต้น (เว้นว่าง = สุ่มอัตโนมัติ)</label>
+              <input id="newTeacherPassword" type="text" placeholder="เว้นว่าง = Teacher@01, Teacher@02..." class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
             </div>
             <div>
               <label class="block font-semibold mb-1">ระดับสิทธิ์</label>
@@ -559,6 +559,16 @@
                 + เพิ่มบัญชีครูทันที
               </button>
             </div>
+          </div>
+
+          <div id="createdTeacherCredBox" class="hidden p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-950 dark:text-emerald-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="font-bold text-emerald-800 dark:text-emerald-300">✅ สร้างบัญชีครูเรียบร้อยแล้ว (คัดลอกข้อมูลส่งให้ครูได้เลย):</div>
+              <div id="createdTeacherCredText" class="font-mono text-[12px] select-all"></div>
+            </div>
+            <button type="button" onclick="copyCreatedTeacherCred()" class="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg font-semibold shadow-sm transition">
+              📋 คัดลอกอีเมล &amp; รหัสผ่าน
+            </button>
           </div>
 
           <div class="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
