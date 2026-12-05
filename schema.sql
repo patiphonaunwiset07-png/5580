@@ -402,6 +402,36 @@ $$;
 
 grant execute on function public.check_student_pin(bigint, text) to anon, authenticated;
 
+-- ฟังก์ชันลบบัญชีครู / ผู้ดูแลระบบ (สำหรับ Super Admin เท่านั้น - ลบทั้งใน user_roles และ auth.users)
+create or replace function public.delete_staff_user(p_target_user_id uuid, p_delete_sessions boolean default true)
+returns void
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+begin
+  if not public.is_super_admin() then
+    raise exception 'เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) เท่านั้นที่ลบบัญชีผู้ใช้ได้';
+  end if;
+
+  if p_target_user_id = auth.uid() then
+    raise exception 'ไม่สามารถลบบัญชีของตัวเองที่กำลังใช้งานอยู่ได้';
+  end if;
+
+  if p_delete_sessions then
+    delete from public.survey_sessions where owner_id = p_target_user_id;
+  else
+    update public.survey_sessions set owner_id = null, owner_email = '' where owner_id = p_target_user_id;
+  end if;
+
+  delete from public.user_roles where user_id = p_target_user_id;
+  delete from auth.users where id = p_target_user_id;
+end;
+$$;
+
+grant execute on function public.delete_staff_user(uuid, boolean) to authenticated;
+
+
 do $$
 begin
   alter table public.survey_sessions add constraint chk_session_max_select_range check (max_select between 1 and 10);

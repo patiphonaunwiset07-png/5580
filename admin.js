@@ -147,8 +147,11 @@ function renderTeachersTable() {
         <button type="button" onclick="toggleTeacherRole('${escapeJs(t.user_id)}', '${isSuper ? 'teacher' : 'super_admin'}')" class="text-indigo-600 hover:underline mr-2.5 font-medium">
           ${isSuper ? 'ปรับเป็นครู' : 'ตั้งเป็นผู้ดูแลระบบ'}
         </button>
-        <button type="button" onclick="toggleTeacherActive('${escapeJs(t.user_id)}', ${t.is_active === false ? 'true' : 'false'})" class="${t.is_active === false ? 'text-emerald-600' : 'text-rose-600'} hover:underline font-medium">
+        <button type="button" onclick="toggleTeacherActive('${escapeJs(t.user_id)}', ${t.is_active === false ? 'true' : 'false'})" class="${t.is_active === false ? 'text-emerald-600' : 'text-amber-600'} hover:underline mr-2.5 font-medium">
           ${t.is_active === false ? 'เปิดสิทธิ์' : 'ระงับสิทธิ์'}
+        </button>
+        <button type="button" onclick="deleteTeacherAccount('${escapeJs(t.user_id)}', '${escapeJs(t.email || '')}', '${escapeJs(t.full_name || '')}')" class="text-rose-600 hover:underline font-semibold">
+          🗑️ ลบ
         </button>
       `;
 
@@ -258,6 +261,44 @@ async function toggleTeacherRole(userId, nextRole) {
     showToast(`ปรับระดับสิทธิ์เป็น "${label}" เรียบร้อยแล้ว`);
   } catch (err) {
     showToast('ผิดพลาด: ' + err.message, true);
+  }
+}
+
+
+async function deleteTeacherAccount(userId, email, fullName) {
+  if (currentAdminRole !== 'super_admin') {
+    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่ลบบัญชีผู้ใช้ได้', true);
+  }
+  if (currentAdminUser && userId === currentAdminUser.id) {
+    return showToast('ไม่สามารถลบบัญชีของตัวเองได้', true);
+  }
+  const label = fullName ? `${fullName} (${email})` : email;
+  if (!confirm(`ยืนยันลบบัญชี "${label}" ออกจากระบบถาวรใช่หรือไม่?\n(ข้อมูลรอบแบบสอบถามและคำถามของบัญชีนี้จะถูกลบออกด้วย)`)) {
+    return;
+  }
+
+  try {
+    const { error: rpcErr } = await db.rpc('delete_staff_user', {
+      p_target_user_id: userId,
+      p_delete_sessions: true
+    });
+
+    if (rpcErr) {
+      // Fallback กรณียังไม่ได้รัน SQL ฟังก์ชัน delete_staff_user
+      const { error: delRoleErr } = await db.from('user_roles').delete().eq('user_id', userId);
+      if (delRoleErr) throw delRoleErr;
+      await db.from('survey_sessions').delete().eq('owner_id', userId);
+      showToast(`ลบสิทธิ์ "${label}" ออกจากระบบแล้ว (หากต้องการลบอีเมลออกจาก Auth ให้รัน schema.sql ล่าสุด)`);
+    } else {
+      showToast(`ลบบัญชี "${label}" ออกจากระบบเรียบร้อยแล้ว`);
+    }
+
+    await loadTeachersList();
+    const { data: { user } } = await db.auth.getUser();
+    await initTeacherSessions(user || currentAdminUser);
+    await loadDashboard();
+  } catch (err) {
+    showToast('ลบบัญชีไม่สำเร็จ: ' + err.message, true);
   }
 }
 
@@ -1395,6 +1436,19 @@ async function autoRunStudentNumbers(targetRoom = null, sortThai = false) {
 }
 
 // ================= พิมพ์บัตรรหัส PIN ตัดแจกนักเรียน =================
+let showPinCardQr = true;
+
+function getStudentQuickLoginUrl(student) {
+  const baseUrl = getSurveyFrontUrl(student.classroom || 'ALL');
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}st=${encodeURIComponent(String(student.id))}`;
+}
+
+function togglePinCardsQr() {
+  showPinCardQr = !showPinCardQr;
+  openPinCardsModal();
+}
+
 function openPinCardsModal() {
   if (!dashboardCache || !dashboardCache.students || dashboardCache.students.length === 0) {
     return showToast('ยังไม่มีรายชื่อนักเรียนสำหรับพิมพ์บัตร PIN', true);
@@ -1406,16 +1460,28 @@ function openPinCardsModal() {
     return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
   });
 
-  document.getElementById('pinPrintArea').innerHTML = sorted.map(s => `
-    <div class="border-2 border-dashed border-slate-300 rounded-xl p-3 text-center space-y-1 bg-slate-50/50 break-inside-avoid">
-      <div class="text-[10px] font-semibold text-indigo-600">แบบสอบถาม "ใครเอ่ย" • ${escapeHtml(s.classroom || 'ทั่วไป')}</div>
-      <div class="text-xs font-bold text-slate-800">${s.no ? 'เลขที่ ' + escapeHtml(s.no) + ' ' : ''}${escapeHtml(formatFullName(s))}</div>
-      <div class="pt-1">
-        <span class="text-[10px] text-slate-500">รหัส PIN เข้าทำ:</span>
-        <div class="text-lg font-mono font-bold tracking-widest text-indigo-700 bg-white border border-indigo-200 rounded-lg py-0.5 mt-0.5">${escapeHtml(s.pin || '-')}</div>
+  document.getElementById('pinPrintArea').innerHTML = sorted.map(s => {
+    const quickUrl = getStudentQuickLoginUrl(s);
+    const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&margin=4&data=${encodeURIComponent(quickUrl)}`;
+    const qrBlock = showPinCardQr ? `
+      <div class="flex flex-col items-center justify-center py-1">
+        <img src="${escapeHtml(qrSrc)}" alt="QR ${escapeHtml(formatFullName(s))}" class="w-24 h-24 rounded-lg border border-slate-200 bg-white p-0.5" loading="lazy" />
+        <span class="text-[9px] text-slate-500 mt-0.5">สแกน QR เข้าชื่อตัวเองอัตโนมัติ</span>
       </div>
-    </div>
-  `).join('');
+    ` : '';
+
+    return `
+      <div class="border-2 border-dashed border-slate-300 rounded-xl p-3 text-center space-y-1.5 bg-slate-50/50 break-inside-avoid">
+        <div class="text-[10px] font-semibold text-indigo-600">แบบสอบถาม "ใครเอ่ย" • ${escapeHtml(s.classroom || 'ทั่วไป')}</div>
+        <div class="text-xs font-bold text-slate-800">${s.no ? 'เลขที่ ' + escapeHtml(s.no) + ' ' : ''}${escapeHtml(formatFullName(s))}</div>
+        ${qrBlock}
+        <div class="pt-0.5">
+          <span class="text-[10px] text-slate-500">รหัส PIN เข้าทำ:</span>
+          <div class="text-lg font-mono font-bold tracking-widest text-indigo-700 bg-white border border-indigo-200 rounded-lg py-0.5 mt-0.5">${escapeHtml(s.pin || '-')}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
 
   document.getElementById('pinCardsModal').classList.remove('hidden');
 }

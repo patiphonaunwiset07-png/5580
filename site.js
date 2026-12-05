@@ -14,6 +14,7 @@ let appData = {
 
 let selectedClassroom = 'ALL';
 let lockedRoomFromUrl = '';
+let preselectedStudentIdFromUrl = null;
 let selectedStudent = null;
 let userNickname = '';
 let searchKeyword = '';
@@ -161,6 +162,8 @@ window.onload = async () => {
   const rawSess = parseInt(urlParams.get('session') || '1', 10);
   activeSessionId = Number.isFinite(rawSess) && rawSess > 0 ? rawSess : 1;
   lockedRoomFromUrl = (urlParams.get('room') || '').trim().slice(0, 60);
+  const rawSt = parseInt(urlParams.get('st') || '', 10);
+  preselectedStudentIdFromUrl = Number.isFinite(rawSt) && rawSt > 0 ? rawSt : null;
 
   try {
     await fetchAllSurveyData(true);
@@ -422,8 +425,50 @@ function initApp() {
   document.getElementById('studentPinWrap').classList.toggle('hidden', !appData.config.requireStudentPin);
   setupClassroomDropdown();
   renderStudentDropdown();
+  applyPreselectedStudentFromQr();
   restoreDraft();
   document.getElementById('step1').classList.remove('hidden');
+}
+
+function applyPreselectedStudentFromQr() {
+  if (!preselectedStudentIdFromUrl) return;
+  const target = appData.allStudents.find(s => Number(s.id) === Number(preselectedStudentIdFromUrl));
+  if (!target) return;
+
+  const isDone = appData.submittedNames.includes(`${target.classroom}::${target.fullName}`);
+  if (isDone && !appData.config.allowDuplicateSubmit) {
+    showToast(`รายชื่อ ${getFullDisplayName(target)} ส่งแบบสอบถามไปแล้ว`, true);
+    return;
+  }
+
+  const roomSel = document.getElementById('classroomSelect');
+  if (roomSel && Array.from(roomSel.options).some(o => o.value === target.classroom)) {
+    roomSel.value = target.classroom;
+    selectedClassroom = target.classroom;
+    renderStudentDropdown();
+  }
+
+  const stSel = document.getElementById('studentSelect');
+  if (stSel) {
+    const foundIdx = appData.filteredStudents.findIndex(s => Number(s.id) === Number(target.id));
+    if (foundIdx !== -1) {
+      stSel.value = String(foundIdx);
+      if (typeof onSelectStudent === 'function') {
+        onSelectStudent();
+      } else {
+        selectedStudent = appData.filteredStudents[foundIdx];
+      }
+      const nickInput = document.getElementById('nicknameInput');
+      if (nickInput && target.nickname && !nickInput.value) {
+        nickInput.value = target.nickname;
+      }
+      const pinInput = document.getElementById('studentPinInput');
+      if (pinInput && appData.config.requireStudentPin) {
+        setTimeout(() => pinInput.focus(), 150);
+      }
+      showToast(`เลือกชื่อ ${getFullDisplayName(target)} จาก QR Code แล้ว กรอก PIN เพื่อเริ่มทำได้เลย`);
+    }
+  }
 }
 
 function onSelectClassroom() {

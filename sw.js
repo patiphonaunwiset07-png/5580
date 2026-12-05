@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v20-rbac-3tier';
+const CACHE_NAME = 'who-is-it-v22-pin-qr';
 const ASSETS = [
   './',
   './index.html',
