@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v90-coupon-used-remaining-view';
+const CACHE_NAME = 'who-is-it-v91-clean-verify-popup';
 const ASSETS = [
   './',
   './index.html',
