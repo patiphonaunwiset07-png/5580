@@ -272,7 +272,11 @@ async function fetchAllSurveyData(isInitial = false) {
     sat_require_pin: Boolean(sessionRow.sat_require_pin),
     sat_require_coupon: Boolean(sessionRow.sat_require_coupon),
     sat_min_seconds: Number(sessionRow.sat_min_seconds) || 0,
-    sat_coupons_json: Array.isArray(sessionRow.sat_coupons_json) ? sessionRow.sat_coupons_json : []
+    sat_coupons_json: Array.isArray(sessionRow.sat_coupons_json)
+      ? sessionRow.sat_coupons_json
+      : (typeof sessionRow.sat_coupons_json === 'string'
+        ? (() => { try { const p = JSON.parse(sessionRow.sat_coupons_json); return Array.isArray(p) ? p : []; } catch (_) { return []; } })()
+        : [])
   };
 
   document.getElementById('siteTitle').textContent = settings.site_title;

@@ -3118,20 +3118,28 @@ async function saveAdminSettings() {
   try {
     const newTitle = document.getElementById('set_siteTitle').value.trim() || 'แบบสอบถาม "ใครเอ่ย"';
     const newSub = document.getElementById('set_siteSubtitle').value.trim();
-    const { error } = await db.from('survey_sessions').update({
+    const satLockDevVal = document.getElementById('set_satLockDevice') ? document.getElementById('set_satLockDevice').checked : true;
+    const satLockRmVal = document.getElementById('set_satLockRoom') ? document.getElementById('set_satLockRoom').checked : false;
+    const satUseFpVal = document.getElementById('set_satUseFingerprint') ? document.getElementById('set_satUseFingerprint').checked : false;
+    const satReqPinVal = document.getElementById('set_satRequirePin') ? document.getElementById('set_satRequirePin').checked : false;
+    const satReqCoupVal = document.getElementById('set_satRequireCoupon') ? document.getElementById('set_satRequireCoupon').checked : false;
+    const satMinSecVal = Math.max(0, Math.min(300, Number(document.getElementById('set_satMinSeconds')?.value) || 0));
+    const satCouponsVal = parseSatCouponsFromTextarea();
+
+    const fullPayload = {
       title: newTitle,
       subtitle: newSub,
       is_open: document.getElementById('set_isOpen').checked,
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
       show_quiz_result: document.getElementById('set_showQuizResult') ? document.getElementById('set_showQuizResult').checked : true,
-      sat_lock_device: document.getElementById('set_satLockDevice') ? document.getElementById('set_satLockDevice').checked : true,
-      sat_lock_room: document.getElementById('set_satLockRoom') ? document.getElementById('set_satLockRoom').checked : false,
-      sat_use_fingerprint: document.getElementById('set_satUseFingerprint') ? document.getElementById('set_satUseFingerprint').checked : false,
-      sat_require_pin: document.getElementById('set_satRequirePin') ? document.getElementById('set_satRequirePin').checked : false,
-      sat_require_coupon: document.getElementById('set_satRequireCoupon') ? document.getElementById('set_satRequireCoupon').checked : false,
-      sat_min_seconds: Math.max(0, Math.min(300, Number(document.getElementById('set_satMinSeconds')?.value) || 0)),
-      sat_coupons_json: parseSatCouponsFromTextarea(),
+      sat_lock_device: satLockDevVal,
+      sat_lock_room: satLockRmVal,
+      sat_use_fingerprint: satUseFpVal,
+      sat_require_pin: satReqPinVal,
+      sat_require_coupon: satReqCoupVal,
+      sat_min_seconds: satMinSecVal,
+      sat_coupons_json: satCouponsVal,
       close_at: document.getElementById('set_closeAt')?.value ? new Date(document.getElementById('set_closeAt').value).toISOString() : null,
       allow_text_answer: document.getElementById('set_allowTextAnswer') ? document.getElementById('set_allowTextAnswer').checked : false,
       max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
@@ -3139,12 +3147,37 @@ async function saveAdminSettings() {
       prevent_same_vote_all: document.getElementById('set_preventSameVoteAll').checked,
       allow_self_vote: document.getElementById('set_allowSelfVote').checked,
       allow_duplicate_submit: document.getElementById('set_allowDuplicateSubmit').checked
-    }).eq('id', activeAdminSessionId);
+    };
+
+    let { error } = await db.from('survey_sessions').update(fullPayload).eq('id', activeAdminSessionId);
+    if (error && /column|schema cache/i.test(error.message || '')) {
+      const basePayload = { ...fullPayload };
+      delete basePayload.sat_lock_device;
+      delete basePayload.sat_lock_room;
+      delete basePayload.sat_use_fingerprint;
+      delete basePayload.sat_require_pin;
+      delete basePayload.sat_require_coupon;
+      delete basePayload.sat_min_seconds;
+      delete basePayload.sat_coupons_json;
+      const retry = await db.from('survey_sessions').update(basePayload).eq('id', activeAdminSessionId);
+      if (!retry.error) {
+        throw new Error('ยังไม่ได้รัน SQL อัปเดตคอลัมน์กันปั่นยอด (sat_*) ใน Supabase — กรุณารัน SQL ใน schema.sql ก่อนครับ');
+      }
+      error = retry.error;
+    }
     if (error) throw error;
+
     const sessObj = teacherSessions.find(s => s.id === activeAdminSessionId);
     if (sessObj) {
       sessObj.title = newTitle;
       sessObj.subtitle = newSub;
+      sessObj.sat_lock_device = satLockDevVal;
+      sessObj.sat_lock_room = satLockRmVal;
+      sessObj.sat_use_fingerprint = satUseFpVal;
+      sessObj.sat_require_pin = satReqPinVal;
+      sessObj.sat_require_coupon = satReqCoupVal;
+      sessObj.sat_min_seconds = satMinSecVal;
+      sessObj.sat_coupons_json = satCouponsVal;
       renderSessionDropdown();
     }
     const notifySubEl = document.getElementById('set_notifyOnSubmit');
