@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v56-zipgrade-omr';
+const CACHE_NAME = 'who-is-it-v57-omr-autoscan';
 const ASSETS = [
   './',
   './index.html',

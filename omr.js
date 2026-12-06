@@ -36,7 +36,12 @@ const omrState = {
   detectedRespondentNo: null,
   detectedAnswers: [],     // array of arrays of student numbers (e.g. [[3, 12], [5], ...])
   overlayBubbles: [],      // for visual feedback on canvas
-  hasImage: false
+  hasImage: false,
+  autoScan: true,
+  scanTimer: null,
+  stableFrames: 0,
+  lastLiveCorners: null,
+  liveWorkCanvas: null
 };
 
 function omrNorm(x, y) {
@@ -352,15 +357,43 @@ function printOmrSheets(includeRefOnly = false) {
 // ==============================================================================
 // PART 2: CAMERA & PHOTO CAPTURE
 // ==============================================================================
+function playOmrBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+  } catch (_) {}
+}
+
+function toggleOmrAutoScan() {
+  omrState.autoScan = !omrState.autoScan;
+  omrState.stableFrames = 0;
+  const btn = document.getElementById('omrAutoToggleBtn');
+  if (btn) {
+    btn.textContent = omrState.autoScan ? '⚡ ออโต้: เปิด' : '✋ ออโต้: ปิด';
+    btn.className = omrState.autoScan
+      ? 'px-3 py-1.5 rounded-full bg-emerald-500/90 text-white text-[11px] font-bold shadow-sm transition'
+      : 'px-3 py-1.5 rounded-full bg-slate-600/90 text-white text-[11px] font-bold shadow-sm transition';
+  }
+}
+
 async function startOmrCamera() {
   const video = document.getElementById('omrVideo');
   const wrap = document.getElementById('omrCameraWrap');
   const startBtn = document.getElementById('omrStartCamBtn');
-  const stopBtn = document.getElementById('omrStopCamBtn');
-  const capBtn = document.getElementById('omrCaptureBtn');
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    return showToast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้องโดยตรง กรุณาใช้ปุ่ม "อัปโหลด/ถ่ายรูป" แทน', true);
+    return showToast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้องโดยตรง กรุณาใช้ปุ่ม "เลือกรูป / อัปโหลด" แทน', true);
   }
 
   try {
@@ -374,30 +407,162 @@ async function startOmrCamera() {
       audio: false
     });
     omrState.stream = stream;
+    omrState.stableFrames = 0;
+    omrState.lastLiveCorners = null;
     if (video) {
       video.srcObject = stream;
       await video.play();
     }
     wrap?.classList.remove('hidden');
     startBtn?.classList.add('hidden');
-    stopBtn?.classList.remove('hidden');
-    capBtn?.classList.remove('hidden');
+    wrap?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    startOmrLiveDetectionLoop();
   } catch (err) {
     showToast('เปิดกล้องไม่สำเร็จ: ' + (err.message || 'กรุณาอนุญาตสิทธิ์กล้อง หรือใช้ปุ่มอัปโหลดรูปแทน'), true);
   }
 }
 
 function stopOmrCamera() {
+  if (omrState.scanTimer) {
+    clearInterval(omrState.scanTimer);
+    omrState.scanTimer = null;
+  }
+  omrState.stableFrames = 0;
+  omrState.lastLiveCorners = null;
   if (omrState.stream) {
     omrState.stream.getTracks().forEach(t => t.stop());
     omrState.stream = null;
   }
   const video = document.getElementById('omrVideo');
   if (video) video.srcObject = null;
+  const ov = document.getElementById('omrLiveOverlay');
+  if (ov) {
+    const octx = ov.getContext('2d');
+    octx && octx.clearRect(0, 0, ov.width, ov.height);
+  }
   document.getElementById('omrCameraWrap')?.classList.add('hidden');
   document.getElementById('omrStartCamBtn')?.classList.remove('hidden');
-  document.getElementById('omrStopCamBtn')?.classList.add('hidden');
-  document.getElementById('omrCaptureBtn')?.classList.add('hidden');
+}
+
+function validateOmrQuadGeometry(corners, w, h) {
+  if (!corners || corners.length !== 4) return false;
+  const [tl, tr, bl, br] = corners;
+  if (tl.fallback || tr.fallback || bl.fallback || br.fallback) return false;
+
+  const topW = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const botW = Math.hypot(br.x - bl.x, br.y - bl.y);
+  const leftH = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const rightH = Math.hypot(br.x - tr.x, br.y - tr.y);
+
+  const avgW = (topW + botW) / 2;
+  const avgH = (leftH + rightH) / 2;
+  if (avgW < w * 0.35 || avgH < h * 0.38) return false;
+  if (Math.abs(topW - botW) / avgW > 0.28) return false;
+  if (Math.abs(leftH - rightH) / avgH > 0.28) return false;
+
+  // สัดส่วนกรอบ OMR จริงคือ 860 / 1274 ≈ 0.675 (ยอมรับช่วง 0.45 - 0.92)
+  const aspect = avgW / avgH;
+  if (aspect < 0.45 || aspect > 0.92) return false;
+  return true;
+}
+
+function startOmrLiveDetectionLoop() {
+  if (omrState.scanTimer) clearInterval(omrState.scanTimer);
+  const video = document.getElementById('omrVideo');
+  const overlay = document.getElementById('omrLiveOverlay');
+  const statusPill = document.getElementById('omrLiveStatusPill');
+  if (!omrState.liveWorkCanvas) omrState.liveWorkCanvas = document.createElement('canvas');
+
+  omrState.scanTimer = setInterval(() => {
+    if (!omrState.stream || !video || !video.videoWidth || !video.videoHeight) return;
+
+    // ย่อภาพลงเหลือความกว้าง ~360px เพื่อตรวจจับ 4 มุมได้ไวบนมือถือ
+    const targetW = 360;
+    const scale = targetW / video.videoWidth;
+    const targetH = Math.round(video.videoHeight * scale);
+    const wc = omrState.liveWorkCanvas;
+    if (wc.width !== targetW || wc.height !== targetH) {
+      wc.width = targetW;
+      wc.height = targetH;
+    }
+    const wctx = wc.getContext('2d', { willReadFrequently: true });
+    wctx.drawImage(video, 0, 0, targetW, targetH);
+    const imgData = wctx.getImageData(0, 0, targetW, targetH).data;
+    const gray = new Uint8Array(targetW * targetH);
+    for (let i = 0, p = 0; i < imgData.length; i += 4, p++) {
+      gray[p] = (imgData[i] * 77 + imgData[i + 1] * 150 + imgData[i + 2] * 29) >> 8;
+    }
+
+    const corners = detectOmrFourCorners(gray, targetW, targetH);
+    const valid = validateOmrQuadGeometry(corners, targetW, targetH);
+    const foundCount = corners.filter(c => !c.fallback).length;
+
+    // วาดกรอบสดลงบน overlay
+    if (overlay) {
+      if (overlay.width !== targetW || overlay.height !== targetH) {
+        overlay.width = targetW;
+        overlay.height = targetH;
+      }
+      const octx = overlay.getContext('2d');
+      octx.clearRect(0, 0, targetW, targetH);
+
+      if (valid) {
+        octx.strokeStyle = omrState.stableFrames >= 2 ? '#10b981' : '#f59e0b';
+        octx.lineWidth = 3;
+        octx.beginPath();
+        octx.moveTo(corners[0].x, corners[0].y);
+        octx.lineTo(corners[1].x, corners[1].y);
+        octx.lineTo(corners[3].x, corners[3].y);
+        octx.lineTo(corners[2].x, corners[2].y);
+        octx.closePath();
+        octx.stroke();
+      }
+      corners.forEach(pt => {
+        if (pt.fallback) return;
+        octx.beginPath();
+        octx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+        octx.fillStyle = valid ? 'rgba(16, 185, 129, 0.85)' : 'rgba(245, 158, 11, 0.85)';
+        octx.fill();
+        octx.strokeStyle = '#ffffff';
+        octx.lineWidth = 2;
+        octx.stroke();
+      });
+    }
+
+    if (valid) {
+      let isStill = false;
+      if (omrState.lastLiveCorners) {
+        const maxShift = Math.max(...corners.map((pt, idx) =>
+          Math.hypot(pt.x - omrState.lastLiveCorners[idx].x, pt.y - omrState.lastLiveCorners[idx].y)
+        ));
+        isStill = maxShift < 12;
+      }
+      omrState.lastLiveCorners = corners;
+      omrState.stableFrames = isStill ? omrState.stableFrames + 1 : 1;
+
+      if (statusPill) {
+        if (omrState.autoScan) {
+          statusPill.textContent = `✅ พบครบ 4 มุม! ถือกล้องนิ่งไว้ (${Math.min(omrState.stableFrames, 4)}/4)`;
+          statusPill.className = 'bg-emerald-600/90 text-white text-[11px] font-semibold px-3 py-1 rounded-full backdrop-blur-xs';
+        } else {
+          statusPill.textContent = '✅ พบครบ 4 มุมแล้ว กดปุ่มวงกลมด้านล่างเพื่อถ่าย';
+          statusPill.className = 'bg-emerald-600/90 text-white text-[11px] font-semibold px-3 py-1 rounded-full backdrop-blur-xs';
+        }
+      }
+
+      if (omrState.autoScan && omrState.stableFrames >= 4) {
+        playOmrBeep();
+        captureOmrFromCamera();
+      }
+    } else {
+      omrState.stableFrames = 0;
+      omrState.lastLiveCorners = null;
+      if (statusPill) {
+        statusPill.textContent = `🔍 พบ ${foundCount}/4 มุม • ขยับให้เห็นสี่เหลี่ยมดำครบ 4 มุม`;
+        statusPill.className = 'bg-black/70 text-white text-[11px] font-semibold px-3 py-1 rounded-full backdrop-blur-xs';
+      }
+    }
+  }, 180);
 }
 
 function captureOmrFromCamera() {
@@ -571,7 +736,7 @@ function detectOmrFourCorners(gray, w, h) {
       }
     }
 
-    return best || { x: q.tx, y: q.ty };
+    return best || { x: q.tx, y: q.ty, fallback: true };
   });
 }
 
