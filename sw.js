@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v57-omr-autoscan';
+const CACHE_NAME = 'who-is-it-v60-web-footer-only';
 const ASSETS = [
   './',
   './index.html',

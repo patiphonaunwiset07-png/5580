@@ -456,13 +456,14 @@ function validateOmrQuadGeometry(corners, w, h) {
 
   const avgW = (topW + botW) / 2;
   const avgH = (leftH + rightH) / 2;
-  if (avgW < w * 0.35 || avgH < h * 0.38) return false;
-  if (Math.abs(topW - botW) / avgW > 0.28) return false;
-  if (Math.abs(leftH - rightH) / avgH > 0.28) return false;
+  const minDim = Math.min(w, h);
+  if (avgW < minDim * 0.26 || avgH < minDim * 0.32) return false;
+  if (Math.abs(topW - botW) / avgW > 0.35) return false;
+  if (Math.abs(leftH - rightH) / avgH > 0.35) return false;
 
-  // สัดส่วนกรอบ OMR จริงคือ 860 / 1274 ≈ 0.675 (ยอมรับช่วง 0.45 - 0.92)
+  // สัดส่วนกรอบ OMR จริงคือ 860 / 1274 ≈ 0.675 (ยอมรับมุมเอียงได้กว้างขึ้น 0.42 - 0.92)
   const aspect = avgW / avgH;
-  if (aspect < 0.45 || aspect > 0.92) return false;
+  if (aspect < 0.42 || aspect > 0.92) return false;
   return true;
 }
 
@@ -613,131 +614,266 @@ function handleOmrPhotoUpload(event) {
 // ==============================================================================
 // PART 3: PURE-JS OMR ENGINE (4-Corner Detection + Homography + Bubble Reader)
 // ==============================================================================
-function detectOmrFourCorners(gray, w, h) {
-  // ค้นหากล่องสี่เหลี่ยมสีดำใน 4 มุม (TL, TR, BL, BR)
-  const quads = [
-    { name: 'TL', x0: 0, x1: Math.floor(w * 0.40), y0: 0, y1: Math.floor(h * 0.34), tx: w * 0.08, ty: h * 0.06 },
-    { name: 'TR', x0: Math.floor(w * 0.60), x1: w, y0: 0, y1: Math.floor(h * 0.34), tx: w * 0.92, ty: h * 0.06 },
-    { name: 'BL', x0: 0, x1: Math.floor(w * 0.40), y0: Math.floor(h * 0.66), y1: h, tx: w * 0.08, ty: h * 0.94 },
-    { name: 'BR', x0: Math.floor(w * 0.60), x1: w, y0: Math.floor(h * 0.66), y1: h, tx: w * 0.92, ty: h * 0.94 }
-  ];
-
-  const minArea = Math.max(25, Math.floor((w * h) * 0.00025));
-  const maxArea = Math.floor((w * h) * 0.018);
-
-  return quads.map(q => {
-    // คำนวณค่าความสว่างเฉลี่ยและ threshold เฉพาะมุมนั้น เพื่อสู้กับเงา
-    let sum = 0, cnt = 0;
-    const hist = new Int32Array(256);
-    for (let y = q.y0; y < q.y1; y += 2) {
-      const rowOff = y * w;
-      for (let x = q.x0; x < q.x1; x += 2) {
-        const v = gray[rowOff + x];
-        sum += v;
-        cnt++;
-        hist[v]++;
-      }
+// สร้าง Integral Image สำหรับคำนวณค่าความสว่างเฉลี่ยเฉพาะจุด (สู้เงาและรอยยับได้ดี)
+function buildIntegralImage(gray, w, h) {
+  const stride = w + 1;
+  const sat = new Int32Array(stride * (h + 1));
+  for (let y = 1; y <= h; y++) {
+    let rowSum = 0;
+    const gOff = (y - 1) * w;
+    const sOff = y * stride;
+    const pOff = (y - 1) * stride;
+    for (let x = 1; x <= w; x++) {
+      rowSum += gray[gOff + x - 1];
+      sat[sOff + x] = sat[pOff + x] + rowSum;
     }
-    const mean = cnt ? sum / cnt : 128;
-    // Otsu-like or adaptive dark threshold
-    const thresh = Math.max(45, Math.min(145, mean * 0.62));
+  }
+  return sat;
+}
 
-    const qw = q.x1 - q.x0;
-    const qh = q.y1 - q.y0;
-    const visited = new Uint8Array(qw * qh);
-    const stackX = new Int32Array(qw * qh);
-    const stackY = new Int32Array(qw * qh);
+function getLocalMean(sat, w, h, x, y, halfWin) {
+  const stride = w + 1;
+  const x0 = Math.max(0, x - halfWin);
+  const y0 = Math.max(0, y - halfWin);
+  const x1 = Math.min(w, x + halfWin + 1);
+  const y1 = Math.min(h, y + halfWin + 1);
+  const area = (x1 - x0) * (y1 - y0);
+  if (area <= 0) return 128;
+  const sum = sat[y1 * stride + x1] - sat[y0 * stride + x1] - sat[y1 * stride + x0] + sat[y0 * stride + x0];
+  return sum / area;
+}
 
-    let best = null;
-    let bestScore = -1e9;
+// ตรวจจับสี่เหลี่ยมมาร์กสีดำ 4 มุมจาก "ทั้งภาพ" รองรับทุกมุมเอียง ทุกองศา (0-360°)
+function detectOmrFourCorners(gray, w, h) {
+  const sat = buildIntegralImage(gray, w, h);
+  const win = Math.max(12, Math.round(Math.min(w, h) * 0.045));
+  const minArea = Math.max(20, Math.floor((w * h) * 0.0002));
+  const maxArea = Math.floor((w * h) * 0.022);
 
-    for (let ly = 2; ly < qh - 2; ly += 2) {
-      for (let lx = 2; lx < qw - 2; lx += 2) {
-        const idx = ly * qw + lx;
-        if (visited[idx]) continue;
-        if (gray[(q.y0 + ly) * w + (q.x0 + lx)] >= thresh) continue;
+  // สร้างแผนที่พิกเซลสีเข้มแบบ Adaptive Threshold
+  const darkMask = new Uint8Array(w * h);
+  for (let y = 2; y < h - 2; y++) {
+    const off = y * w;
+    for (let x = 2; x < w - 2; x++) {
+      const localMean = getLocalMean(sat, w, h, x, y, win);
+      const thresh = Math.max(38, Math.min(160, localMean * 0.68));
+      if (gray[off + x] < thresh) darkMask[off + x] = 1;
+    }
+  }
 
-        // BFS / flood fill dark blob
-        let sp = 0;
-        stackX[sp] = lx;
-        stackY[sp] = ly;
-        sp++;
-        visited[idx] = 1;
+  const visited = new Uint8Array(w * h);
+  const stackX = new Int32Array(Math.min(w * h, 65536));
+  const stackY = new Int32Array(Math.min(w * h, 65536));
+  const candidates = [];
 
-        let area = 0, sumX = 0, sumY = 0;
-        let minX = lx, maxX = lx, minY = ly, maxY = ly;
-        let touchesBorder = false;
+  for (let y = 3; y < h - 3; y += 2) {
+    for (let x = 3; x < w - 3; x += 2) {
+      const idx = y * w + x;
+      if (!darkMask[idx] || visited[idx]) continue;
 
-        while (sp > 0) {
-          sp--;
-          const cx = stackX[sp];
-          const cy = stackY[sp];
-          area++;
-          sumX += cx;
-          sumY += cy;
-          if (cx < minX) minX = cx;
-          if (cx > maxX) maxX = cx;
-          if (cy < minY) minY = cy;
-          if (cy > maxY) maxY = cy;
-          if (cx <= 1 || cy <= 1 || cx >= qw - 2 || cy >= qh - 2) touchesBorder = true;
-          if (area > maxArea * 1.5) break;
+      let sp = 0;
+      stackX[sp] = x;
+      stackY[sp] = y;
+      sp++;
+      visited[idx] = 1;
 
-          // 4-neighbors
-          const nbs = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]];
-          for (let k = 0; k < 4; k++) {
-            const nx = nbs[k][0], ny = nbs[k][1];
-            if (nx < 0 || ny < 0 || nx >= qw || ny >= qh) continue;
-            const nIdx = ny * qw + nx;
-            if (visited[nIdx]) continue;
-            if (gray[(q.y0 + ny) * w + (q.x0 + nx)] < thresh) {
-              visited[nIdx] = 1;
-              stackX[sp] = nx;
-              stackY[sp] = ny;
-              sp++;
+      let area = 0, sumX = 0, sumY = 0;
+      let minX = x, maxX = x, minY = y, maxY = y;
+      let touchesBorder = false;
+
+      while (sp > 0) {
+        sp--;
+        const cx = stackX[sp];
+        const cy = stackY[sp];
+        area++;
+        sumX += cx;
+        sumY += cy;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+        if (cx <= 2 || cy <= 2 || cx >= w - 3 || cy >= h - 3) touchesBorder = true;
+        if (area > maxArea * 1.4) break;
+
+        if (cx > 0) {
+          const nIdx = cy * w + (cx - 1);
+          if (darkMask[nIdx] && !visited[nIdx] && sp < stackX.length - 1) {
+            visited[nIdx] = 1; stackX[sp] = cx - 1; stackY[sp] = cy; sp++;
+          }
+        }
+        if (cx < w - 1) {
+          const nIdx = cy * w + (cx + 1);
+          if (darkMask[nIdx] && !visited[nIdx] && sp < stackX.length - 1) {
+            visited[nIdx] = 1; stackX[sp] = cx + 1; stackY[sp] = cy; sp++;
+          }
+        }
+        if (cy > 0) {
+          const nIdx = (cy - 1) * w + cx;
+          if (darkMask[nIdx] && !visited[nIdx] && sp < stackX.length - 1) {
+            visited[nIdx] = 1; stackX[sp] = cx; stackY[sp] = cy - 1; sp++;
+          }
+        }
+        if (cy < h - 1) {
+          const nIdx = (cy + 1) * w + cx;
+          if (darkMask[nIdx] && !visited[nIdx] && sp < stackX.length - 1) {
+            visited[nIdx] = 1; stackX[sp] = cx; stackY[sp] = cy + 1; sp++;
+          }
+        }
+      }
+
+      if (touchesBorder || area < minArea || area > maxArea) continue;
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      const ratio = bw / bh;
+      if (ratio < 0.48 || ratio > 2.1) continue;
+      const fill = area / (bw * bh);
+      if (fill < 0.50) continue;
+
+      // เช็กขอบขาวรอบๆ กล่องดำ (Quiet zone)
+      const pad = Math.max(4, Math.round(Math.max(bw, bh) * 0.4));
+      let ringSum = 0, ringCnt = 0;
+      const rx0 = Math.max(0, minX - pad);
+      const rx1 = Math.min(w - 1, maxX + pad);
+      const ry0 = Math.max(0, minY - pad);
+      const ry1 = Math.min(h - 1, maxY + pad);
+      for (let rx = rx0; rx <= rx1; rx += 3) {
+        ringSum += gray[ry0 * w + rx] + gray[ry1 * w + rx];
+        ringCnt += 2;
+      }
+      for (let ry = ry0; ry <= ry1; ry += 3) {
+        ringSum += gray[ry * w + rx0] + gray[ry * w + rx1];
+        ringCnt += 2;
+      }
+      const ringBright = ringCnt ? ringSum / ringCnt : 128;
+      const gx = sumX / area;
+      const gy = sumY / area;
+      const centerDark = gray[Math.round(gy) * w + Math.round(gx)];
+      const contrast = ringBright - centerDark;
+      if (contrast < 32) continue;
+
+      const squareness = 1 - Math.min(1, Math.abs(1 - ratio));
+      const score = fill * 40 + squareness * 30 + (contrast / 255) * 45;
+      candidates.push({ x: gx, y: gy, area, score });
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const top = candidates.slice(0, 14);
+
+  // ค้นหากลุ่ม 4 จุดที่ประกอบกันเป็นสี่เหลี่ยมใบ OMR ที่ดีที่สุด (รองรับทุกองศา)
+  let bestQuad = null;
+  let bestQuadScore = -1e9;
+  const targetAspect = OMR_FRAME_W / OMR_FRAME_H; // ~0.675
+
+  if (top.length >= 4) {
+    const n = top.length;
+    for (let i = 0; i < n - 3; i++) {
+      for (let j = i + 1; j < n - 2; j++) {
+        for (let k = j + 1; k < n - 1; k++) {
+          for (let l = k + 1; l < n; l++) {
+            const pts = [top[i], top[j], top[k], top[l]];
+            // เรียง 4 จุดตามเข็มนาฬิการอบจุดศูนย์กลาง
+            const mx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) / 4;
+            const my = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) / 4;
+            pts.sort((a, b) => Math.atan2(a.y - my, a.x - mx) - Math.atan2(b.y - my, b.x - mx));
+
+            // ตรวจความนูน (Convex) และความยาวด้านทั้ง 4
+            const d01 = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            const d12 = Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
+            const d23 = Math.hypot(pts[3].x - pts[2].x, pts[3].y - pts[2].y);
+            const d30 = Math.hypot(pts[0].x - pts[3].x, pts[0].y - pts[3].y);
+
+            const minSide = Math.min(d01, d12, d23, d30);
+            if (minSide < Math.min(w, h) * 0.22) continue;
+
+            // เช็กพื้นที่สี่เหลี่ยม (Shoelace)
+            const quadArea = 0.5 * Math.abs(
+              pts[0].x * pts[1].y - pts[1].x * pts[0].y +
+              pts[1].x * pts[2].y - pts[2].x * pts[1].y +
+              pts[2].x * pts[3].y - pts[3].x * pts[2].y +
+              pts[3].x * pts[0].y - pts[0].x * pts[3].y
+            );
+            if (quadArea < w * h * 0.08) continue;
+
+            const avgA = (d01 + d23) / 2;
+            const avgB = (d12 + d30) / 2;
+            const symA = Math.abs(d01 - d23) / Math.max(1, avgA);
+            const symB = Math.abs(d12 - d30) / Math.max(1, avgB);
+            if (symA > 0.35 || symB > 0.35) continue;
+
+            // สัดส่วนด้านสั้น / ด้านยาว ต้องใกล้เคียง 0.675 (ยอมรับความเอียง Perspective 0.42 - 0.92)
+            const shortSide = Math.min(avgA, avgB);
+            const longSide = Math.max(avgA, avgB);
+            const aspect = shortSide / Math.max(1, longSide);
+            if (aspect < 0.42 || aspect > 0.92) continue;
+
+            // ขนาดมาร์กทั้ง 4 ควรใกล้เคียงกัน (ไม่ควรต่างกันเกิน 4 เท่า)
+            const areas = pts.map(p => p.area);
+            if (Math.max(...areas) / Math.max(1, Math.min(...areas)) > 4.5) continue;
+
+            const aspectErr = Math.abs(aspect - targetAspect);
+            const markerSum = pts[0].score + pts[1].score + pts[2].score + pts[3].score;
+            const qScore = markerSum + (quadArea / (w * h)) * 90 - aspectErr * 140 - (symA + symB) * 60;
+
+            if (qScore > bestQuadScore) {
+              bestQuadScore = qScore;
+              bestQuad = pts;
             }
           }
         }
-
-        if (touchesBorder || area < minArea || area > maxArea) continue;
-        const bw = maxX - minX + 1;
-        const bh = maxY - minY + 1;
-        const ratio = bw / bh;
-        if (ratio < 0.55 || ratio > 1.8) continue;
-        const fill = area / (bw * bh);
-        if (fill < 0.55) continue;
-
-        const gx = q.x0 + sumX / area;
-        const gy = q.y0 + sumY / area;
-
-        // เช็กขอบขาวรอบๆ กล่องดำ (Quiet zone)
-        const pad = Math.max(4, Math.round(Math.max(bw, bh) * 0.35));
-        let ringSum = 0, ringCnt = 0;
-        const rx0 = Math.max(0, Math.round(q.x0 + minX - pad));
-        const rx1 = Math.min(w - 1, Math.round(q.x0 + maxX + pad));
-        const ry0 = Math.max(0, Math.round(q.y0 + minY - pad));
-        const ry1 = Math.min(h - 1, Math.round(q.y0 + maxY + pad));
-        for (let x = rx0; x <= rx1; x += 3) {
-          ringSum += gray[ry0 * w + x] + gray[ry1 * w + x];
-          ringCnt += 2;
-        }
-        for (let y = ry0; y <= ry1; y += 3) {
-          ringSum += gray[y * w + rx0] + gray[y * w + rx1];
-          ringCnt += 2;
-        }
-        const ringBright = ringCnt ? ringSum / ringCnt : 128;
-        const squareness = 1 - Math.abs(1 - ratio);
-        const dist = Math.hypot(gx - q.tx, gy - q.ty) / Math.hypot(w, h);
-        const score = fill * 45 + squareness * 35 + (ringBright / 255) * 35 - dist * 40;
-
-        if (score > bestScore) {
-          bestScore = score;
-          best = { x: gx, y: gy };
-        }
       }
     }
+  }
 
-    return best || { x: q.tx, y: q.ty, fallback: true };
-  });
+  if (bestQuad) {
+    // หาว่าคู่ด้านไหนเป็น "ด้านสั้น" (หัว-ท้าย) และคู่ไหนเป็น "ด้านยาว" (ซ้าย-ขวา)
+    const d01 = Math.hypot(bestQuad[1].x - bestQuad[0].x, bestQuad[1].y - bestQuad[0].y);
+    const d12 = Math.hypot(bestQuad[2].x - bestQuad[1].x, bestQuad[2].y - bestQuad[1].y);
+    const d23 = Math.hypot(bestQuad[3].x - bestQuad[2].x, bestQuad[3].y - bestQuad[2].y);
+    const d30 = Math.hypot(bestQuad[0].x - bestQuad[3].x, bestQuad[0].y - bestQuad[3].y);
+
+    // 2 ทิศทางที่เป็นไปได้ (ตั้งตรง vs กลับหัว 180°) โดยให้ [TL, TR, BL, BR]
+    let optA, optB;
+    if ((d01 + d23) <= (d12 + d30)) {
+      // p0-p1 และ p2-p3 เป็นด้านสั้น
+      optA = [bestQuad[0], bestQuad[1], bestQuad[3], bestQuad[2]];
+      optB = [bestQuad[2], bestQuad[3], bestQuad[1], bestQuad[0]];
+    } else {
+      // p1-p2 และ p3-p0 เป็นด้านสั้น
+      optA = [bestQuad[1], bestQuad[2], bestQuad[0], bestQuad[3]];
+      optB = [bestQuad[3], bestQuad[0], bestQuad[2], bestQuad[1]];
+    }
+
+    // ตรวจทิศทางหัวกระดาษอัตโนมัติ (หัวกระดาษจะมีข้อความ+กล่องเลขที่ผู้ตอบเข้มกว่าขอบล่างที่ว่างเปล่า)
+    const scoreOrientation = (quad) => {
+      const H = computeHomography(quad);
+      let topInk = 0, botInk = 0;
+      for (let ui = 0; ui < 10; ui++) {
+        const u = 0.1 + ui * 0.085;
+        for (let vi = 0; vi < 3; vi++) {
+          const ptTop = projectPoint(H, u, 0.04 + vi * 0.032);
+          const tx = Math.round(ptTop.x), ty = Math.round(ptTop.y);
+          if (tx >= 0 && tx < w && ty >= 0 && ty < h) topInk += (255 - gray[ty * w + tx]);
+
+          const ptBot = projectPoint(H, u, 0.945 + vi * 0.015);
+          const bx = Math.round(ptBot.x), by = Math.round(ptBot.y);
+          if (bx >= 0 && bx < w && by >= 0 && by < h) botInk += (255 - gray[by * w + bx]);
+        }
+      }
+      return topInk - botInk;
+    };
+
+    const chosen = scoreOrientation(optA) >= scoreOrientation(optB) ? optA : optB;
+    return chosen.map(p => ({ x: p.x, y: p.y }));
+  }
+
+  // Fallback กรณีเห็นไม่ครบ 4 มุม: คืนจุดมุมเริ่มต้นให้ลากปรับเองได้
+  return [
+    { x: w * 0.08, y: h * 0.06, fallback: true },
+    { x: w * 0.92, y: h * 0.06, fallback: true },
+    { x: w * 0.08, y: h * 0.94, fallback: true },
+    { x: w * 0.92, y: h * 0.94, fallback: true }
+  ];
 }
 
 // แก้สมการ Homography 3x3 จากจุด (u,v) -> (x,y)
@@ -845,6 +981,63 @@ function processOmrCanvasImage(srcCanvas) {
   evaluateOmrFromCurrentCorners();
 }
 
+// ปรับแก้พิกัดเฉพาะแถวสำหรับกระดาษที่โค้งหรืองอ/ยับ (Local Row-Snap)
+function refineRowOffset(gray, w, h, H, samplePointsUV, pxR) {
+  const maxShift = Math.max(2, Math.min(12, Math.round(pxR * 0.65)));
+  const step = Math.max(1, Math.round(maxShift / 3));
+  let bestDx = 0, bestDy = 0, bestScore = -1e9;
+
+  // เลือกจุดตัวอย่างไม่เกิน 10 วงต่อแถวเพื่อให้คำนวณไว
+  const stride = Math.max(1, Math.floor(samplePointsUV.length / 10));
+  const basePts = [];
+  for (let i = 0; i < samplePointsUV.length; i += stride) {
+    basePts.push(projectPoint(H, samplePointsUV[i].u, samplePointsUV[i].v));
+  }
+
+  const rRing = Math.max(2, pxR * 0.98);
+  const rOut = Math.max(rRing + 2, pxR * 1.45);
+  const angles = [0, 0.785, 1.57, 2.356, 3.14, 3.927, 4.712, 5.498];
+
+  for (let dy = -maxShift; dy <= maxShift; dy += step) {
+    for (let dx = -maxShift; dx <= maxShift; dx += step) {
+      let score = 0;
+      for (let i = 0; i < basePts.length; i++) {
+        const cx = basePts[i].x + dx;
+        const cy = basePts[i].y + dy;
+        let ringDark = 0, outBright = 0;
+        for (let a = 0; a < angles.length; a++) {
+          const cosA = Math.cos(angles[a]);
+          const sinA = Math.sin(angles[a]);
+          const rx = Math.round(cx + cosA * rRing);
+          const ry = Math.round(cy + sinA * rRing);
+          const ox = Math.round(cx + cosA * rOut);
+          const oy = Math.round(cy + sinA * rOut);
+          if (rx >= 0 && rx < w && ry >= 0 && ry < h) ringDark += gray[ry * w + rx];
+          if (ox >= 0 && ox < w && oy >= 0 && oy < h) outBright += gray[oy * w + ox];
+        }
+        // ขอบวงกลมควรเข้มกว่าพื้นที่ขาวรอบนอก
+        score += (outBright - ringDark);
+      }
+      // ให้น้ำหนักเล็กน้อยกับระยะใกล้พิกัดเดิมเพื่อไม่ให้กระโดดข้ามช่อง
+      score -= (dx * dx + dy * dy) * 2.5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  }
+  return { dx: bestDx, dy: bestDy };
+}
+
+function flipOmrCorners180() {
+  if (!omrState.corners || omrState.corners.length !== 4) return;
+  const [tl, tr, bl, br] = omrState.corners;
+  omrState.corners = [br, bl, tr, tl];
+  evaluateOmrFromCurrentCorners();
+  showToast('หมุนกรอบกระดาษ 180° และอ่านคำตอบใหม่แล้ว');
+}
+
 function evaluateOmrFromCurrentCorners() {
   if (!omrState.hasImage || !omrState.corners || !omrState.imageCanvas) return;
 
@@ -853,7 +1046,6 @@ function evaluateOmrFromCurrentCorners() {
   const gray = omrState.gray;
   const H = computeHomography(omrState.corners);
 
-  // ประมาณค่ารัศมีวงกลมเป็นพิกเซลจากความกว้างกรอบที่ตรวจจับได้
   const topW = Math.hypot(omrState.corners[1].x - omrState.corners[0].x, omrState.corners[1].y - omrState.corners[0].y);
   const pxScale = topW / OMR_FRAME_W;
   const bubblePxR = Math.max(3, OMR_BUBBLE_R * pxScale);
@@ -862,25 +1054,35 @@ function evaluateOmrFromCurrentCorners() {
 
   const overlay = [];
 
-  // 1. อ่านเลขที่ผู้ตอบ (หลักสิบ 0..5, หลักหน่วย 0..9)
+  // 1. อ่านเลขที่ผู้ตอบ (หลักสิบ 0..5, หลักหน่วย 0..9) พร้อมปรับพิกัดเฉพาะแถว
+  const tensUV = [];
+  for (let d = 0; d <= 5; d++) tensUV.push(omrNorm(OMR_ID_X0 + d * OMR_ID_DX, OMR_ID_TENS_Y));
+  const tensOff = refineRowOffset(gray, w, h, H, tensUV, idPxR);
+
   let bestTens = -1, bestTensScore = thresh;
   for (let d = 0; d <= 5; d++) {
-    const n = omrNorm(OMR_ID_X0 + d * OMR_ID_DX, OMR_ID_TENS_Y);
-    const pt = projectPoint(H, n.u, n.v);
-    const sc = measureBubbleFillScore(gray, w, h, pt.x, pt.y, idPxR);
-    overlay.push({ x: pt.x, y: pt.y, r: idPxR, filled: false, isId: true, digit: d, row: 'tens', score: sc });
+    const pt = projectPoint(H, tensUV[d].u, tensUV[d].v);
+    const px = pt.x + tensOff.dx;
+    const py = pt.y + tensOff.dy;
+    const sc = measureBubbleFillScore(gray, w, h, px, py, idPxR);
+    overlay.push({ x: px, y: py, r: idPxR, filled: false, isId: true, digit: d, row: 'tens', score: sc });
     if (sc > bestTensScore) {
       bestTensScore = sc;
       bestTens = d;
     }
   }
 
+  const onesUV = [];
+  for (let d = 0; d <= 9; d++) onesUV.push(omrNorm(OMR_ID_X0 + d * OMR_ID_DX, OMR_ID_ONES_Y));
+  const onesOff = refineRowOffset(gray, w, h, H, onesUV, idPxR);
+
   let bestOnes = -1, bestOnesScore = thresh;
   for (let d = 0; d <= 9; d++) {
-    const n = omrNorm(OMR_ID_X0 + d * OMR_ID_DX, OMR_ID_ONES_Y);
-    const pt = projectPoint(H, n.u, n.v);
-    const sc = measureBubbleFillScore(gray, w, h, pt.x, pt.y, idPxR);
-    overlay.push({ x: pt.x, y: pt.y, r: idPxR, filled: false, isId: true, digit: d, row: 'ones', score: sc });
+    const pt = projectPoint(H, onesUV[d].u, onesUV[d].v);
+    const px = pt.x + onesOff.dx;
+    const py = pt.y + onesOff.dy;
+    const sc = measureBubbleFillScore(gray, w, h, px, py, idPxR);
+    overlay.push({ x: px, y: py, r: idPxR, filled: false, isId: true, digit: d, row: 'ones', score: sc });
     if (sc > bestOnesScore) {
       bestOnesScore = sc;
       bestOnes = d;
@@ -900,7 +1102,7 @@ function evaluateOmrFromCurrentCorners() {
     omrState.detectedRespondentNo = null;
   }
 
-  // 2. อ่านคำตอบแต่ละข้อ
+  // 2. อ่านคำตอบแต่ละข้อ (ปรับพิกัดเฉพาะแถวย่อย เพื่อชดเชยกระดาษโค้ง/ยับ)
   const room = document.getElementById('omrScanRoomSelect')?.value || omrState.room || '';
   omrState.room = room;
   const roomStudents = omrGetRoomStudents(room);
@@ -910,17 +1112,28 @@ function evaluateOmrFromCurrentCorners() {
   const detectedAnswers = activeQuestions.map((_, qIdx) => {
     const yBase = OMR_Q_Y0 + qIdx * OMR_Q_DY;
     const picks = [];
-    for (let num = 1; num <= maxNo; num++) {
-      const col = (num - 1) % OMR_COLS;
-      const row = Math.floor((num - 1) / OMR_COLS);
-      const cx = OMR_COL_X0 + col * OMR_COL_DX;
-      const cy = yBase + 24 + row * 32;
-      const n = omrNorm(cx, cy);
-      const pt = projectPoint(H, n.u, n.v);
-      const sc = measureBubbleFillScore(gray, w, h, pt.x, pt.y, bubblePxR);
-      const isFilled = sc >= thresh;
-      overlay.push({ x: pt.x, y: pt.y, r: bubblePxR, filled: isFilled });
-      if (isFilled) picks.push({ num, score: sc });
+    const numSubRows = Math.ceil(maxNo / OMR_COLS);
+
+    for (let sr = 0; sr < numSubRows; sr++) {
+      const startNum = sr * OMR_COLS + 1;
+      const endNum = Math.min(maxNo, (sr + 1) * OMR_COLS);
+      const rowUVs = [];
+      for (let num = startNum; num <= endNum; num++) {
+        const col = (num - 1) % OMR_COLS;
+        rowUVs.push(omrNorm(OMR_COL_X0 + col * OMR_COL_DX, yBase + 24 + sr * 32));
+      }
+      const rowOff = refineRowOffset(gray, w, h, H, rowUVs, bubblePxR);
+
+      for (let i = 0; i < rowUVs.length; i++) {
+        const num = startNum + i;
+        const pt = projectPoint(H, rowUVs[i].u, rowUVs[i].v);
+        const px = pt.x + rowOff.dx;
+        const py = pt.y + rowOff.dy;
+        const sc = measureBubbleFillScore(gray, w, h, px, py, bubblePxR);
+        const isFilled = sc >= thresh;
+        overlay.push({ x: px, y: py, r: bubblePxR, filled: isFilled });
+        if (isFilled) picks.push({ num, score: sc });
+      }
     }
     return picks.sort((a, b) => a.num - b.num).map(p => p.num);
   });
