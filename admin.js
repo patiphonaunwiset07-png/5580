@@ -85,6 +85,12 @@ async function resolveUserRoleAndUI(user) {
 
   const badgeEl = document.getElementById('adminRoleBadge');
   const teacherTabBtn = document.getElementById('tabBtn_teachers');
+  const masterTabBtn = document.getElementById('tabBtn_master');
+  const openMasterBtn = document.getElementById('openMasterTabShortcutBtn');
+  const directUploadWrap = document.getElementById('studentDirectFileUploadWrap');
+  const downloadTplInline = document.getElementById('downloadTemplateBtnInline');
+  const toolsTitle = document.getElementById('studentToolsCardTitle');
+  const teacherHint = document.getElementById('teacherRosterRoleHint');
 
   if (currentAdminRole === 'super_admin') {
     if (badgeEl) {
@@ -93,6 +99,12 @@ async function resolveUserRoleAndUI(user) {
       badgeEl.classList.remove('hidden');
     }
     teacherTabBtn?.classList.remove('hidden');
+    masterTabBtn?.classList.remove('hidden');
+    openMasterBtn?.classList.remove('hidden');
+    directUploadWrap?.classList.remove('hidden');
+    downloadTplInline?.classList.remove('hidden');
+    teacherHint?.classList.add('hidden');
+    if (toolsTitle) toolsTitle.textContent = '📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)';
     await loadTeachersList();
   } else {
     if (badgeEl) {
@@ -101,6 +113,12 @@ async function resolveUserRoleAndUI(user) {
       badgeEl.classList.remove('hidden');
     }
     teacherTabBtn?.classList.add('hidden');
+    masterTabBtn?.classList.add('hidden');
+    openMasterBtn?.classList.add('hidden');
+    directUploadWrap?.classList.add('hidden');
+    downloadTplInline?.classList.add('hidden');
+    teacherHint?.classList.remove('hidden');
+    if (toolsTitle) toolsTitle.textContent = '🪪 เครื่องมือจัดการ PIN & ส่งออกรายชื่อ';
   }
   return currentAdminRole;
 }
@@ -653,6 +671,7 @@ async function showDashboardUI(userOrEmail) {
   await initTeacherSessions(userObj);
   initQrTab();
   await loadDashboard();
+  await loadMasterRoster();
   subscribeRealtime();
 }
 
@@ -681,7 +700,7 @@ function subscribeRealtime() {
 }
 
 function switchTab(tab) {
-  ['summary', 'certs', 'responses', 'students', 'questions', 'qr', 'settings', 'teachers'].forEach(t => {
+  ['summary', 'certs', 'responses', 'students', 'questions', 'qr', 'settings', 'master', 'teachers'].forEach(t => {
     document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
     document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);
   });
@@ -2056,6 +2075,46 @@ async function addSingleStudent() {
   loadDashboard();
 }
 
+async function syncStudentEditToMaster(studentObj, field, finalVal) {
+  const shouldSync = document.getElementById('syncEditToMasterChk')?.checked;
+  if (!shouldSync || !studentObj) return false;
+  const masterFieldMap = {
+    classroom: 'classroom',
+    no: 'no',
+    student_code: 'student_code',
+    prefix: 'prefix',
+    full_name: 'full_name',
+    nickname: 'nickname',
+    avatar_url: 'avatar_url',
+    pin: 'default_pin'
+  };
+  const targetCol = masterFieldMap[field];
+  if (!targetCol) return false;
+
+  let masterId = studentObj.master_student_id || null;
+  if (!masterId && masterRosterCache.length > 0) {
+    const matched = masterRosterCache.find(m =>
+      (studentObj.student_code && m.student_code && String(m.student_code).trim() === String(studentObj.student_code).trim()) ||
+      (String(m.classroom || '').trim() === String(studentObj.classroom || '').trim() &&
+       String(m.full_name || '').trim() === String(studentObj.full_name || '').trim())
+    );
+    if (matched) masterId = matched.id;
+  }
+  if (!masterId) return false;
+
+  const { error } = await db
+    .from('school_students')
+    .update({ [targetCol]: finalVal, updated_at: new Date().toISOString() })
+    .eq('id', masterId);
+  if (!error) {
+    const cached = masterRosterCache.find(m => m.id === masterId);
+    if (cached) cached[targetCol] = finalVal;
+    renderMasterRosterTable();
+    return true;
+  }
+  return false;
+}
+
 async function updateStudentField(id, field, value) {
   const cleanVal = String(value || '').trim();
   if (field === 'full_name' && !cleanVal) {
@@ -2064,14 +2123,16 @@ async function updateStudentField(id, field, value) {
     return;
   }
   const finalVal = (field === 'classroom' && !cleanVal) ? 'ทั่วไป' : cleanVal;
+  const prevStudent = (dashboardCache?.allStudents || dashboardCache?.students || []).find(s => s.id === id);
   const { error } = await db.from('students').update({ [field]: finalVal }).eq('id', id);
   if (error) {
     showToast('อัปเดตไม่สำเร็จ: ' + error.message, true);
     loadDashboard();
     return;
   }
-  showToast('บันทึกข้อมูลนักเรียนแล้ว');
-  if (field === 'classroom' || field === 'no') {
+  const syncedMaster = await syncStudentEditToMaster(prevStudent, field, finalVal);
+  showToast(syncedMaster ? 'บันทึกข้อมูลนักเรียนและอัปเดตคลังกลางแล้ว' : 'บันทึกข้อมูลนักเรียนแล้ว');
+  if (field === 'classroom' || field === 'no' || field === 'full_name') {
     loadDashboard();
   }
 }
@@ -3144,9 +3205,11 @@ async function handleAdminRowAvatarUpload(event) {
   if (!file || !stId) return;
   try {
     const dataUrl = await compressAvatarImageFile(file, 180, 0.8);
+    const prevSt = (dashboardCache?.allStudents || dashboardCache?.students || []).find(s => s.id === stId);
     const { error } = await db.from('students').update({ avatar_url: dataUrl }).eq('id', stId);
     if (error) throw error;
-    showToast('อัปเดตรูปโปรไฟล์นักเรียนเรียบร้อยแล้ว');
+    const synced = await syncStudentEditToMaster(prevSt, 'avatar_url', dataUrl);
+    showToast(synced ? 'อัปเดตรูปโปรไฟล์และซิงค์คลังกลางแล้ว' : 'อัปเดตรูปโปรไฟล์นักเรียนเรียบร้อยแล้ว');
     loadDashboard();
   } catch (err) {
     showToast('อัปเดตรูปไม่สำเร็จ: ' + err.message, true);
@@ -3158,8 +3221,474 @@ async function handleAdminRowAvatarUpload(event) {
 
 async function removeAdminStudentAvatar(studentId) {
   if (!confirm('ยืนยันการลบรูปโปรไฟล์ของนักเรียนคนนี้?')) return;
+  const prevSt = (dashboardCache?.allStudents || dashboardCache?.students || []).find(s => s.id === studentId);
   const { error } = await db.from('students').update({ avatar_url: '' }).eq('id', studentId);
   if (error) return showToast('ลบรูปไม่สำเร็จ: ' + error.message, true);
+  await syncStudentEditToMaster(prevSt, 'avatar_url', '');
   showToast('ลบรูปโปรไฟล์เรียบร้อยแล้ว');
   loadDashboard();
+}
+
+
+// ================= คลังรายชื่อกลางของโรงเรียน (Master Roster) =================
+let masterRosterCache = [];
+let parsedMasterStudents = [];
+let activeMasterRoomFilter = 'ALL';
+
+async function loadMasterRoster() {
+  const metaEl = document.getElementById('masterPullMetaText');
+  try {
+    const { data, error } = await db
+      .from('school_students')
+      .select('*')
+      .order('classroom', { ascending: true })
+      .order('id', { ascending: true });
+
+    if (error) {
+      if (metaEl) {
+        metaEl.textContent = 'ยังไม่ได้สร้างตารางคลังกลาง (school_students) ใน Supabase กรุณารัน SQL อัปเดตก่อนใช้งาน';
+      }
+      masterRosterCache = [];
+      renderMasterPullOptions();
+      renderMasterRosterTable();
+      return;
+    }
+
+    masterRosterCache = data || [];
+    renderMasterPullOptions();
+    renderMasterRosterTable();
+  } catch (err) {
+    if (metaEl) metaEl.textContent = 'โหลดคลังรายชื่อกลางไม่สำเร็จ: ' + err.message;
+  }
+}
+
+function renderMasterPullOptions() {
+  const metaEl = document.getElementById('masterPullMetaText');
+  const sel = document.getElementById('masterPullRoomSelect');
+  const roomCounts = {};
+  masterRosterCache.forEach(s => {
+    const r = (s.classroom || 'ทั่วไป').trim();
+    roomCounts[r] = (roomCounts[r] || 0) + 1;
+  });
+  const rooms = Object.keys(roomCounts).sort((a, b) => a.localeCompare(b, 'th'));
+
+  if (metaEl) {
+    if (masterRosterCache.length === 0) {
+      metaEl.textContent = 'ยังไม่มีรายชื่อในคลังกลาง (ให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์รายชื่อในแท็บ "คลังรายชื่อกลาง" ก่อน)';
+    } else {
+      metaEl.textContent = `คลังกลางพร้อมใช้งาน: ${masterRosterCache.length} คน (${rooms.length} ห้องเรียน)`;
+    }
+  }
+
+  if (sel) {
+    const prevVal = sel.value || 'ALL';
+    sel.innerHTML = `<option value="ALL">ทุกห้องในคลังกลาง (${masterRosterCache.length} คน)</option>` +
+      rooms.map(r => `<option value="${escapeHtml(r)}">ห้อง ${escapeHtml(r)} (${roomCounts[r]} คน)</option>`).join('');
+    if (rooms.includes(prevVal) || prevVal === 'ALL') sel.value = prevVal;
+  }
+}
+
+async function pullFromMasterRosterToSession() {
+  if (!masterRosterCache.length) {
+    return showToast('ยังไม่มีรายชื่อในคลังกลาง กรุณาให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์ก่อน', true);
+  }
+  const room = document.getElementById('masterPullRoomSelect')?.value || 'ALL';
+  const mode = document.getElementById('masterPullModeSelect')?.value || 'append';
+  const btn = document.getElementById('pullMasterRosterBtn');
+
+  const sourceList = room === 'ALL'
+    ? masterRosterCache
+    : masterRosterCache.filter(s => (s.classroom || 'ทั่วไป').trim() === room);
+
+  if (!sourceList.length) {
+    return showToast('ไม่พบรายชื่อนักเรียนในห้องที่เลือก', true);
+  }
+
+  if (mode === 'replace' && !confirm(`ยืนยันแทนที่รายชื่อเดิมทั้งหมดในรอบนี้ด้วยรายชื่อจากคลังกลาง (${sourceList.length} คน)?`)) {
+    return;
+  }
+
+  try {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'กำลังดึงรายชื่อ...';
+    }
+
+    if (mode === 'replace') {
+      const { error: delErr } = await db.from('students').delete().eq('session_id', activeAdminSessionId);
+      if (delErr) throw delErr;
+    }
+
+    const payload = sourceList.map(s => ({
+      session_id: activeAdminSessionId,
+      master_student_id: s.id,
+      classroom: s.classroom || 'ทั่วไป',
+      no: String(s.no || ''),
+      student_code: String(s.student_code || ''),
+      prefix: s.prefix || '',
+      full_name: s.full_name,
+      nickname: s.nickname || '',
+      avatar_url: s.avatar_url || '',
+      pin: String(s.default_pin || '').trim() || String(Math.floor(1000 + Math.random() * 9000))
+    }));
+
+    const { error: upErr } = await db
+      .from('students')
+      .upsert(payload, { onConflict: 'session_id,classroom,full_name', ignoreDuplicates: mode === 'append' });
+
+    if (upErr) throw upErr;
+
+    showToast(`ดึงรายชื่อจากคลังกลางเข้ารอบนี้เรียบร้อย (${payload.length} คน)`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('ดึงรายชื่อไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '📥 ดึงรายชื่อเข้ารอบนี้';
+    }
+  }
+}
+
+function handleMasterFileSelect(e) {
+  if (currentAdminRole !== 'super_admin') {
+    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่อัปโหลดไฟล์เข้าคลังกลางได้', true);
+  }
+  const file = e?.target?.files?.[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function (evt) {
+    try {
+      const data = new Uint8Array(evt.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+      let startIdx = 0;
+      const headerRow = rows.length > 0 ? rows[0].map(c => String(c || '').trim()) : [];
+      const headerText = headerRow.join(' ');
+      if (rows.length > 0 && (headerText.includes('ชื่อ') || headerText.includes('เลขที่') || headerText.includes('รหัสนักเรียน') || headerText.toLowerCase().includes('student'))) {
+        startIdx = 1;
+      }
+
+      const findColIdx = (patterns) => headerRow.findIndex(h => patterns.some(p => p.test(h)));
+      const idxClass = startIdx ? findColIdx([/ชั้น|ห้อง|ทับ|class/i]) : -1;
+      const idxNo = startIdx ? findColIdx([/เลขที่|^no$/i]) : -1;
+      const idxCode = startIdx ? findColIdx([/รหัสนักเรียน|รหัสประจำตัว|เลขประจำตัว|student[_\s-]?id|student[_\s-]?code/i]) : -1;
+      const idxPrefix = startIdx ? findColIdx([/คำนำหน้า|prefix/i]) : -1;
+      const idxName = startIdx ? findColIdx([/ชื่อ-?นามสกุล|ชื่อจริง|full[_\s-]?name/i]) : -1;
+      const idxNick = startIdx ? findColIdx([/ชื่อเล่น|nickname/i]) : -1;
+      const idxPin = startIdx ? findColIdx([/pin|รหัสผ่าน|รหัสเข้า/i]) : -1;
+      const useHeaderMapping = startIdx === 1 && idxName !== -1;
+
+      const hasPrefixCol = headerText.includes('คำนำหน้า');
+      const hasCodeCol = /รหัสนักเรียน|รหัสประจำตัว|เลขประจำตัว|student[_\s-]?(id|code)/i.test(headerText);
+      parsedMasterStudents = [];
+
+      for (let i = startIdx; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r || r.length === 0) continue;
+        let classroom = 'ม.1/1', no = '', student_code = '', prefix = '', rawName = '', nickname = '', default_pin = '';
+        if (useHeaderMapping) {
+          classroom = idxClass !== -1 ? String(r[idxClass] || 'ม.1/1').trim() : 'ม.1/1';
+          no = idxNo !== -1 ? String(r[idxNo] || '').trim() : '';
+          student_code = idxCode !== -1 ? String(r[idxCode] || '').trim() : '';
+          prefix = idxPrefix !== -1 ? String(r[idxPrefix] || '').trim() : '';
+          rawName = String(r[idxName] || '').trim();
+          nickname = idxNick !== -1 ? String(r[idxNick] || '').trim() : '';
+          default_pin = idxPin !== -1 ? String(r[idxPin] || '').trim() : '';
+        } else if (r.length >= 7 || (hasCodeCol && hasPrefixCol)) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          student_code = String(r[2] || '').trim();
+          prefix = String(r[3] || '').trim();
+          rawName = String(r[4] || '').trim();
+          nickname = String(r[5] || '').trim();
+          default_pin = String(r[6] || '').trim();
+        } else if (hasCodeCol && !hasPrefixCol) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          student_code = String(r[2] || '').trim();
+          rawName = String(r[3] || '').trim();
+          nickname = String(r[4] || '').trim();
+          default_pin = String(r[5] || '').trim();
+        } else if (hasPrefixCol || r.length >= 6) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          prefix = String(r[2] || '').trim();
+          rawName = String(r[3] || '').trim();
+          nickname = String(r[4] || '').trim();
+          default_pin = String(r[5] || '').trim();
+        } else if (r.length >= 4 && isNaN(Number(r[0]))) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          rawName = String(r[2] || '').trim();
+          nickname = String(r[3] || '').trim();
+          default_pin = String(r[4] || '').trim();
+        } else {
+          no = String(r[0] || '').trim();
+          rawName = String(r[1] || '').trim();
+          nickname = String(r[2] || '').trim();
+          default_pin = String(r[3] || '').trim();
+        }
+
+        const split = splitPrefixFromName(rawName);
+        if (!prefix && split.prefix) prefix = split.prefix;
+        const full_name = split.full_name;
+        if (!no) {
+          const roomCount = parsedMasterStudents.filter(x => x.classroom === classroom).length;
+          no = String(roomCount + 1);
+        }
+        if (!default_pin) default_pin = String(Math.floor(1000 + Math.random() * 9000));
+        if (full_name) {
+          parsedMasterStudents.push({ classroom, no, student_code, prefix, full_name, nickname, default_pin });
+        }
+      }
+
+      if (!parsedMasterStudents.length) {
+        return showToast('ไม่พบรายชื่อในไฟล์ที่เลือก', true);
+      }
+
+      document.getElementById('masterImportCountText').textContent = `พบรายชื่อพร้อมนำเข้าคลังกลาง ${parsedMasterStudents.length} คน`;
+      document.getElementById('masterImportPreviewBody').innerHTML = parsedMasterStudents
+        .slice(0, 60)
+        .map(s => `
+          <tr>
+            <td class="px-3 py-1.5">${escapeHtml(s.classroom)}</td>
+            <td class="px-3 py-1.5 text-slate-500">${escapeHtml(s.no || '-')}</td>
+            <td class="px-3 py-1.5 font-mono text-slate-600 dark:text-slate-300">${escapeHtml(s.student_code || '-')}</td>
+            <td class="px-3 py-1.5 text-slate-500">${escapeHtml(s.prefix || '-')}</td>
+            <td class="px-3 py-1.5 font-medium">${escapeHtml(s.full_name)}</td>
+            <td class="px-3 py-1.5">${escapeHtml(s.nickname || '-')}</td>
+            <td class="px-3 py-1.5 font-mono text-emerald-600">${escapeHtml(s.default_pin)}</td>
+          </tr>
+        `).join('');
+      document.getElementById('masterImportPreviewBox').classList.remove('hidden');
+    } catch (err) {
+      showToast('อ่านไฟล์คลังกลางไม่สำเร็จ: ' + err.message, true);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function confirmImportMasterRoster() {
+  if (currentAdminRole !== 'super_admin') {
+    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่นำเข้าคลังกลางได้', true);
+  }
+  if (!parsedMasterStudents.length) return showToast('กรุณาเลือกไฟล์ก่อน', true);
+
+  const mode = document.getElementById('masterImportMode')?.value || 'upsert';
+  const btn = document.getElementById('confirmMasterImportBtn');
+  if (mode === 'replace' && !confirm('ยืนยันล้างรายชื่อในคลังกลางเดิมทั้งหมดแล้วนำเข้าใหม่?')) return;
+
+  try {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'กำลังบันทึกเข้าคลังกลาง...';
+    }
+
+    if (mode === 'replace') {
+      const { error: delErr } = await db.from('school_students').delete().neq('id', 0);
+      if (delErr) throw delErr;
+    }
+
+    const uniqMap = new Map();
+    parsedMasterStudents.forEach(s => {
+      uniqMap.set(`${s.classroom}__${s.full_name}`, { ...s, updated_at: new Date().toISOString() });
+    });
+    const dedupRows = Array.from(uniqMap.values());
+
+    const { error: upErr } = await db
+      .from('school_students')
+      .upsert(dedupRows, { onConflict: 'classroom,full_name' });
+    if (upErr) throw upErr;
+
+    parsedMasterStudents = [];
+    const inp = document.getElementById('masterFileInput');
+    if (inp) inp.value = '';
+    document.getElementById('masterImportPreviewBox')?.classList.add('hidden');
+    showToast(`นำเข้ารายชื่อลงคลังกลางเรียบร้อย (${dedupRows.length} คน)`);
+    await loadMasterRoster();
+  } catch (err) {
+    showToast('นำเข้าคลังกลางไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'ยืนยันนำเข้ารายชื่อลงคลังกลาง';
+    }
+  }
+}
+
+async function addSingleMasterStudent() {
+  if (currentAdminRole !== 'super_admin') {
+    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มรายชื่อในคลังกลางได้', true);
+  }
+  const classroom = (document.getElementById('masterAddClass')?.value || 'ม.1/1').trim() || 'ทั่วไป';
+  let no = (document.getElementById('masterAddNo')?.value || '').trim();
+  const student_code = (document.getElementById('masterAddCode')?.value || '').trim();
+  let prefix = (document.getElementById('masterAddPrefix')?.value || '').trim();
+  const rawName = (document.getElementById('masterAddName')?.value || '').trim();
+  const nickname = (document.getElementById('masterAddNick')?.value || '').trim();
+  const default_pin = (document.getElementById('masterAddPin')?.value || '').trim() || String(Math.floor(1000 + Math.random() * 9000));
+
+  if (!rawName) return showToast('กรุณากรอกชื่อ-นามสกุล', true);
+  const split = splitPrefixFromName(rawName);
+  if (!prefix && split.prefix) prefix = split.prefix;
+  const full_name = split.full_name;
+
+  if (!no) {
+    const sameRoom = masterRosterCache.filter(s => (s.classroom || 'ทั่วไป') === classroom);
+    const maxNo = sameRoom.reduce((m, s) => Math.max(m, parseInt(s.no, 10) || 0), 0);
+    no = String(maxNo + 1);
+  }
+
+  const { error } = await db.from('school_students').insert([{
+    classroom, no, student_code, prefix, full_name, nickname, default_pin
+  }]);
+  if (error) return showToast('เพิ่มลงคลังกลางไม่สำเร็จ: ' + error.message, true);
+
+  ['masterAddNo', 'masterAddCode', 'masterAddPrefix', 'masterAddName', 'masterAddNick', 'masterAddPin'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  showToast('เพิ่มรายชื่อลงคลังกลางเรียบร้อยแล้ว');
+  await loadMasterRoster();
+}
+
+async function updateMasterStudentField(id, field, value) {
+  const cleanVal = String(value || '').trim();
+  if (field === 'full_name' && !cleanVal) {
+    showToast('ชื่อ-นามสกุลห้ามเว้นว่าง', true);
+    renderMasterRosterTable();
+    return;
+  }
+  const finalVal = (field === 'classroom' && !cleanVal) ? 'ทั่วไป' : cleanVal;
+  const { error } = await db
+    .from('school_students')
+    .update({ [field]: finalVal, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  if (error) {
+    showToast('แก้ไขข้อมูลในคลังกลางไม่สำเร็จ: ' + error.message, true);
+    renderMasterRosterTable();
+    return;
+  }
+  const cached = masterRosterCache.find(s => s.id === id);
+  if (cached) cached[field] = finalVal;
+  renderMasterPullOptions();
+  showToast('บันทึกข้อมูลในคลังกลางแล้ว');
+}
+
+async function deleteMasterStudent(id) {
+  if (currentAdminRole !== 'super_admin') return;
+  if (!confirm('ยืนยันลบรายชื่อนี้ออกจากคลังกลาง?')) return;
+  const { error } = await db.from('school_students').delete().eq('id', id);
+  if (error) return showToast('ลบไม่สำเร็จ: ' + error.message, true);
+  showToast('ลบรายชื่อออกจากคลังกลางแล้ว');
+  await loadMasterRoster();
+}
+
+async function clearMasterRosterAll() {
+  if (currentAdminRole !== 'super_admin') return;
+  if (!confirm('ยืนยันล้างรายชื่อทั้งหมดในคลังกลางของโรงเรียน? (รายชื่อที่ดึงไปอยู่ในแต่ละรอบแล้วจะยังคงอยู่)')) return;
+  const { error } = await db.from('school_students').delete().neq('id', 0);
+  if (error) return showToast('ล้างคลังกลางไม่สำเร็จ: ' + error.message, true);
+  showToast('ล้างคลังรายชื่อกลางเรียบร้อยแล้ว');
+  await loadMasterRoster();
+}
+
+function setMasterRoomFilter(room) {
+  activeMasterRoomFilter = room;
+  renderMasterRosterTable();
+}
+
+function renderMasterRosterTable() {
+  const tbody = document.getElementById('masterRosterBody');
+  const countEl = document.getElementById('masterTotalCount');
+  const pillsWrap = document.getElementById('masterRoomPillsWrap');
+  if (!tbody) return;
+
+  const roomCounts = {};
+  masterRosterCache.forEach(s => {
+    const r = (s.classroom || 'ทั่วไป').trim();
+    roomCounts[r] = (roomCounts[r] || 0) + 1;
+  });
+  const rooms = Object.keys(roomCounts).sort((a, b) => a.localeCompare(b, 'th'));
+
+  if (pillsWrap) {
+    const pillBtn = (val, label) => {
+      const active = activeMasterRoomFilter === val;
+      return `<button type="button" onclick="setMasterRoomFilter('${escapeJs(val)}')"
+        class="text-[11px] font-semibold px-2.5 py-1 rounded-full border transition ${active ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-100'}">${escapeHtml(label)}</button>`;
+    };
+    pillsWrap.innerHTML = pillBtn('ALL', `ทั้งหมด (${masterRosterCache.length})`) +
+      rooms.map(r => pillBtn(r, `${r} (${roomCounts[r]})`)).join('');
+  }
+
+  const kw = (document.getElementById('masterSearchInput')?.value || '').trim().toLowerCase();
+  const filtered = masterRosterCache
+    .filter(s => activeMasterRoomFilter === 'ALL' || (s.classroom || 'ทั่วไป').trim() === activeMasterRoomFilter)
+    .filter(s => !kw || `${s.classroom || ''} ${s.no || ''} ${s.student_code || ''} ${s.prefix || ''} ${s.full_name || ''} ${s.nickname || ''}`.toLowerCase().includes(kw))
+    .sort((a, b) => {
+      const rA = a.classroom || 'ทั่วไป';
+      const rB = b.classroom || 'ทั่วไป';
+      if (rA !== rB) return rA.localeCompare(rB, 'th');
+      return (parseInt(a.no, 10) || 9999) - (parseInt(b.no, 10) || 9999);
+    });
+
+  if (countEl) countEl.textContent = filtered.length;
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">ยังไม่มีรายชื่อในคลังกลาง</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(s => `
+    <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateMasterStudentField(${s.id}, 'classroom', this.value)"
+          class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.no || '')}" onchange="updateMasterStudentField(${s.id}, 'no', this.value)"
+          class="w-14 text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.student_code || '')}" onchange="updateMasterStudentField(${s.id}, 'student_code', this.value)"
+          class="w-24 font-mono rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateMasterStudentField(${s.id}, 'prefix', this.value)"
+          class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.full_name || '')}" onchange="updateMasterStudentField(${s.id}, 'full_name', this.value)"
+          class="w-40 font-medium rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.nickname || '')}" onchange="updateMasterStudentField(${s.id}, 'nickname', this.value)"
+          class="w-24 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2">
+        <input type="text" value="${escapeHtml(s.default_pin || '')}" onchange="updateMasterStudentField(${s.id}, 'default_pin', this.value)"
+          class="w-20 font-mono text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+      </td>
+      <td class="px-3 py-2 text-right">
+        <button type="button" onclick="deleteMasterStudent(${s.id})" class="text-rose-600 hover:underline text-xs">ลบ</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function exportMasterRosterExcel() {
+  if (!masterRosterCache.length) return showToast('ยังไม่มีข้อมูลในคลังกลาง', true);
+  const headers = ['ชั้น/ทับ', 'เลขที่', 'รหัสนักเรียน', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'รหัส PIN'];
+  const rows = masterRosterCache.map(s => [
+    s.classroom || '', s.no || '', s.student_code || '', s.prefix || '', s.full_name || '', s.nickname || '', s.default_pin || ''
+  ]);
+  const ws = XLSX.utils.aoa_to_sheet([headers].concat(rows));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'คลังรายชื่อกลาง');
+  XLSX.writeFile(wb, 'คลังรายชื่อกลางโรงเรียน_ใครเอ่ย.xlsx');
+  showToast('ส่งออกไฟล์คลังรายชื่อกลางเรียบร้อยแล้ว');
 }

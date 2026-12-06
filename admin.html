@@ -119,6 +119,7 @@
           <button id="tabBtn_questions" onclick="switchTab('questions')" class="px-3 sm:px-4 py-3 text-slate-500">❓ จัดการคำถาม</button>
           <button id="tabBtn_qr" onclick="switchTab('qr')" class="px-3 sm:px-4 py-3 text-slate-500">📱 QR Code</button>
           <button id="tabBtn_settings" onclick="switchTab('settings')" class="px-3 sm:px-4 py-3 text-slate-500">⚙️ ตั้งค่า</button>
+          <button id="tabBtn_master" onclick="switchTab('master')" class="hidden px-3 sm:px-4 py-3 text-emerald-600 dark:text-emerald-400 font-semibold">🏫 คลังรายชื่อกลาง</button>
           <button id="tabBtn_teachers" onclick="switchTab('teachers')" class="hidden px-3 sm:px-4 py-3 text-amber-600 dark:text-amber-400 font-semibold">👑 จัดการครู &amp; สิทธิ์</button>
         </div>
       </div>
@@ -325,6 +326,39 @@
 
       <!-- TAB 4: จัดการนักเรียน (CRUD + นำเข้าไฟล์) -->
       <div id="tab_students" class="hidden space-y-4">
+        <!-- ดึงรายชื่อจากคลังกลางของโรงเรียน -->
+        <div class="card-surface border border-emerald-200 dark:border-emerald-900/70 rounded-2xl shadow-sm p-5 space-y-3 bg-emerald-50/40 dark:bg-emerald-950/15">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-sm text-emerald-800 dark:text-emerald-300">🏫 ดึงรายชื่อจากคลังกลางของโรงเรียนเข้ารอบนี้</h4>
+              <p id="masterPullMetaText" class="text-xs text-slate-600 dark:text-slate-400">กำลังโหลดข้อมูลคลังรายชื่อกลาง...</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="loadMasterRoster()" class="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:opacity-80 font-medium">
+                🔄 อัปเดตคลังกลาง
+              </button>
+              <button id="openMasterTabShortcutBtn" type="button" onclick="switchTab('master')" class="hidden text-xs px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
+                📤 จัดการคลังกลาง (Super Admin)
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select id="masterPullRoomSelect" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800">
+              <option value="ALL">ทุกห้องในคลังกลาง</option>
+            </select>
+            <select id="masterPullModeSelect" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800">
+              <option value="append">เพิ่มเฉพาะคนที่ยังไม่มีในรอบนี้</option>
+              <option value="replace">แทนที่รายชื่อเดิมทั้งหมดของรอบนี้</option>
+            </select>
+            <button id="pullMasterRosterBtn" type="button" onclick="pullFromMasterRosterToSession()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-semibold transition">
+              📥 ดึงรายชื่อเข้ารอบนี้
+            </button>
+          </div>
+          <div id="teacherRosterRoleHint" class="hidden text-[11px] text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/60 border border-emerald-200/70 dark:border-emerald-900 rounded-lg px-3 py-2">
+            ℹ️ ผู้ดูแลระบบสูงสุดเป็นผู้จัดการอัปโหลดไฟล์รายชื่อทั้งโรงเรียนเข้าคลังกลาง • ครูสามารถดึงห้องที่สอนเข้ารอบนี้ และ<b>แก้ไขชื่อ-นามสกุลที่สะกดผิด</b>ในตารางด้านล่างได้ทันที
+          </div>
+        </div>
+
         <!-- เพิ่มนักเรียนรายคน -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <h4 class="font-bold text-sm">➕ เพิ่มรายชื่อนักเรียนรายคน</h4>
@@ -364,21 +398,23 @@
           </div>
         </div>
 
-        <!-- นำเข้าจากไฟล์ -->
+        <!-- นำเข้าจากไฟล์ & เครื่องมือ PIN -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
-          <div class="flex items-center justify-between">
-            <h4 class="font-bold text-sm">📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)</h4>
-            <div class="flex gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 id="studentToolsCardTitle" class="font-bold text-sm">📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)</h4>
+            <div class="flex flex-wrap gap-3">
               <button type="button" onclick="openPinCardsModal()" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium">🪪 พิมพ์บัตร PIN ตัดแจก</button>
               <button type="button" onclick="randomizeSessionStudentPins()" class="text-xs text-amber-600 hover:underline font-medium">🎲 สุ่ม PIN 4 หลักทั้งห้อง</button>
               <button type="button" onclick="exportStudentsPinSheet()" class="text-xs text-emerald-600 hover:underline font-medium">⬇️ โหลด Excel รายชื่อ+PIN</button>
-              <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">ไฟล์ตัวอย่าง</button>
+              <button id="downloadTemplateBtnInline" type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">ไฟล์ตัวอย่าง</button>
             </div>
           </div>
-          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ชั้น/ทับ | เลขที่ | รหัสนักเรียน | คำนำหน้า | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (รองรับไฟล์แบบเดิมที่ไม่มีคอลัมน์รหัสนักเรียนหรือคำนำหน้าอัตโนมัติ)</p>
+          <div id="studentDirectFileUploadWrap" class="space-y-3">
+            <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ชั้น/ทับ | เลขที่ | รหัสนักเรียน | คำนำหน้า | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (รองรับไฟล์แบบเดิมที่ไม่มีคอลัมน์รหัสนักเรียนหรือคำนำหน้าอัตโนมัติ)</p>
 
-          <input id="studentFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleFileSelect(event)"
-            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
+            <input id="studentFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleFileSelect(event)"
+              class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
+          </div>
 
           <div id="importPreviewBox" class="hidden space-y-3 pt-3 border-t dark:border-slate-700">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -414,8 +450,14 @@
         <!-- ตารางรายชื่อนักเรียนทั้งหมด -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h4 class="font-bold text-sm">📋 รายชื่อนักเรียนในระบบ (<span id="studentTotalCount">0</span> คน)</h4>
-            <input id="studentSearchInput" type="text" oninput="renderFilteredStudents()" placeholder="🔍 ค้นหาชื่อ/รหัสนักเรียน/เลขที่/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+            <h4 class="font-bold text-sm">📋 รายชื่อนักเรียนในรอบนี้ (<span id="studentTotalCount">0</span> คน)</h4>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-lg cursor-pointer" title="เมื่อแก้ไขชื่อ รหัสนักเรียน หรือข้อมูลผิดในตาราง ระบบจะอัปเดตแก้ที่คลังกลางให้ด้วย">
+                <input id="syncEditToMasterChk" type="checkbox" checked class="w-3.5 h-3.5 accent-emerald-600" />
+                <span>ซิงค์การแก้ไขชื่อกลับคลังกลางด้วย</span>
+              </label>
+              <input id="studentSearchInput" type="text" oninput="renderFilteredStudents()" placeholder="🔍 ค้นหาชื่อ/รหัสนักเรียน/เลขที่/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+            </div>
           </div>
 
           <!-- แถบปุ่มตัวกรองแยกตามชั้น/ทับ + จำนวนนักเรียนต่อห้อง -->
@@ -725,6 +767,110 @@
             <button type="button" onclick="handleResetResponses()" class="flex-1 sm:flex-initial justify-center inline-flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 rounded-lg text-xs font-semibold transition whitespace-nowrap">
               🗑️ ล้างคำตอบ
             </button>
+          </div>
+        </div>
+      </div>
+      <!-- TAB MASTER: คลังรายชื่อกลางของโรงเรียน (เฉพาะผู้ดูแลระบบสูงสุด Super Admin) -->
+      <div id="tab_master" class="hidden space-y-4">
+        <!-- อัปโหลดไฟล์รายชื่อทั้งโรงเรียนเข้าคลังกลาง -->
+        <div class="card-surface border border-emerald-200 dark:border-emerald-900 rounded-2xl shadow-sm p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-base text-emerald-800 dark:text-emerald-300">🏫 คลังรายชื่อกลางของโรงเรียน (Master Roster)</h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400">ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์รายชื่อนักเรียนทั้งโรงเรียนครั้งเดียว เพื่อให้ครูทุกคนดึงห้องที่สอนไปใช้งานได้ทันที</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold">⬇️ ไฟล์ตัวอย่าง (.csv)</button>
+              <button type="button" onclick="exportMasterRosterExcel()" class="text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-semibold">📊 ส่งออกคลังกลาง (.xlsx)</button>
+            </div>
+          </div>
+
+          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ชั้น/ทับ | เลขที่ | รหัสนักเรียน | คำนำหน้า | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b></p>
+
+          <input id="masterFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleMasterFileSelect(event)"
+            class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
+
+          <div id="masterImportPreviewBox" class="hidden space-y-3 pt-3 border-t dark:border-slate-700">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span id="masterImportCountText" class="font-semibold text-emerald-700 dark:text-emerald-400"></span>
+              <select id="masterImportMode" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800">
+                <option value="upsert">เพิ่มใหม่ &amp; อัปเดตคนเดิม (แนะนำ)</option>
+                <option value="replace">ล้างคลังกลางเดิมทั้งหมดแล้วนำเข้าใหม่</option>
+              </select>
+            </div>
+            <div class="max-h-52 overflow-y-auto border dark:border-slate-700 rounded-lg">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-100 dark:bg-slate-800 sticky top-0">
+                  <tr>
+                    <th class="px-3 py-1.5">ชั้น/ทับ</th>
+                    <th class="px-3 py-1.5">เลขที่</th>
+                    <th class="px-3 py-1.5">รหัสนักเรียน</th>
+                    <th class="px-3 py-1.5">คำนำหน้า</th>
+                    <th class="px-3 py-1.5">ชื่อ-นามสกุล</th>
+                    <th class="px-3 py-1.5">ชื่อเล่น</th>
+                    <th class="px-3 py-1.5">PIN เริ่มต้น</th>
+                  </tr>
+                </thead>
+                <tbody id="masterImportPreviewBody" class="divide-y dark:divide-slate-700"></tbody>
+              </table>
+            </div>
+            <button id="confirmMasterImportBtn" type="button" onclick="confirmImportMasterRoster()"
+              class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-xl text-xs font-semibold transition">
+              ยืนยันนำเข้ารายชื่อลงคลังกลาง
+            </button>
+          </div>
+        </div>
+
+        <!-- เพิ่มนักเรียนเข้าคลังกลางรายคน -->
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <h4 class="font-bold text-sm">➕ เพิ่มนักเรียนเข้าคลังกลางรายคน</h4>
+          <div class="grid grid-cols-2 sm:grid-cols-7 gap-2">
+            <input id="masterAddClass" type="text" value="ม.1/1" placeholder="ชั้น/ทับ" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="masterAddNo" type="text" placeholder="เลขที่" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="masterAddCode" type="text" placeholder="รหัสนักเรียน" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <select id="masterAddPrefix" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-2 text-xs bg-white dark:bg-slate-800">
+              <option value="">-- คำนำหน้า --</option>
+              <option value="ด.ช.">ด.ช.</option>
+              <option value="ด.ญ.">ด.ญ.</option>
+              <option value="นาย">นาย</option>
+              <option value="นางสาว">นางสาว</option>
+              <option value="น.ส.">น.ส.</option>
+            </select>
+            <input id="masterAddName" type="text" placeholder="ชื่อ-นามสกุล *" class="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="masterAddNick" type="text" placeholder="ชื่อเล่น" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="masterAddPin" type="text" placeholder="PIN (ว่าง=สุ่ม)" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+          </div>
+          <button type="button" onclick="addSingleMasterStudent()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+            + เพิ่มลงคลังกลาง
+          </button>
+        </div>
+
+        <!-- ตารางรายชื่อในคลังกลาง -->
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-bold text-sm">📋 รายชื่อในคลังกลางทั้งหมด (<span id="masterTotalCount">0</span> คน)</h4>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="masterSearchInput" type="text" oninput="renderMasterRosterTable()" placeholder="🔍 ค้นหาชื่อ/รหัสนักเรียน/ห้อง..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+              <button type="button" onclick="clearMasterRosterAll()" class="text-xs px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold">🗑️ ล้างคลังกลาง</button>
+            </div>
+          </div>
+          <div id="masterRoomPillsWrap" class="flex flex-wrap items-center gap-1.5"></div>
+          <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-100 dark:bg-slate-800">
+                <tr>
+                  <th class="px-3 py-2">ชั้น/ทับ</th>
+                  <th class="px-3 py-2">เลขที่</th>
+                  <th class="px-3 py-2">รหัสนักเรียน</th>
+                  <th class="px-3 py-2">คำนำหน้า</th>
+                  <th class="px-3 py-2">ชื่อ-นามสกุล</th>
+                  <th class="px-3 py-2">ชื่อเล่น</th>
+                  <th class="px-3 py-2">PIN เริ่มต้น</th>
+                  <th class="px-3 py-2 text-right">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="masterRosterBody" class="divide-y dark:divide-slate-700"></tbody>
+            </table>
           </div>
         </div>
       </div>
