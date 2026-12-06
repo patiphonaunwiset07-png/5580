@@ -267,6 +267,7 @@ async function fetchAllSurveyData(isInitial = false) {
     session_type: sessionRow.session_type || 'who_is_it',
     show_quiz_result: sessionRow.show_quiz_result !== false,
     sat_lock_device: sessionRow.sat_lock_device !== false,
+    sat_lock_room: Boolean(sessionRow.sat_lock_room),
     sat_use_fingerprint: Boolean(sessionRow.sat_use_fingerprint),
     sat_require_pin: Boolean(sessionRow.sat_require_pin),
     sat_require_coupon: Boolean(sessionRow.sat_require_coupon),
@@ -354,6 +355,7 @@ async function fetchAllSurveyData(isInitial = false) {
       sessionType: settings.session_type || 'who_is_it',
       showQuizResult: settings.show_quiz_result !== false,
       satLockDevice: settings.sat_lock_device !== false,
+      satLockRoom: Boolean(settings.sat_lock_room),
       satUseFingerprint: Boolean(settings.sat_use_fingerprint),
       satRequirePin: Boolean(settings.sat_require_pin),
       satRequireCoupon: Boolean(settings.sat_require_coupon),
@@ -1310,7 +1312,12 @@ async function submitForm() {
 
     if (error) throw error;
 
-    if (sType === 'satisfaction' && appData.config.satLockDevice) setSatLocalDeviceLock();
+    if (sType === 'satisfaction') {
+      if (appData.config.satLockDevice) setSatLocalDeviceLock();
+      if (appData.config.satLockRoom && satChosenRoom) {
+        try { localStorage.setItem(getSatDeviceRoomLockKey(), satChosenRoom); } catch (_) {}
+      }
+    }
     localStorage.removeItem(getDraftKey());
     document.getElementById('step2').classList.add('hidden');
     document.getElementById('progressContainer').classList.add('hidden');
@@ -2128,6 +2135,10 @@ function onSatClassroomChange() {
   }
 }
 
+function getSatDeviceRoomLockKey() {
+  return `who_is_it_sat_room_s${activeSessionId}`;
+}
+
 function setupSatisfactionRoomUI() {
   const card = document.getElementById('satisfactionRoomCard');
   const sel = document.getElementById('satClassroomSelect');
@@ -2137,6 +2148,12 @@ function setupSatisfactionRoomUI() {
 
   card.classList.remove('hidden');
   const rooms = Array.isArray(appData.classrooms) ? appData.classrooms : [];
+  const lockRoomEnabled = Boolean(appData.config.satLockRoom);
+  let savedDeviceRoom = '';
+  if (lockRoomEnabled) {
+    try { savedDeviceRoom = (localStorage.getItem(getSatDeviceRoomLockKey()) || '').trim(); } catch (_) {}
+  }
+  const effectiveLockedRoom = (lockedRoomFromUrl || savedDeviceRoom || '').trim();
 
   if (rooms.length > 0) {
     const prevVal = sel.value;
@@ -2151,11 +2168,13 @@ function setupSatisfactionRoomUI() {
         return `<option value="${escapeHtmlAttr(r)}">${escapeHtml(r)}${tag}</option>`;
       }).join('');
 
-    if (lockedRoomFromUrl && rooms.includes(lockedRoomFromUrl)) {
-      sel.value = lockedRoomFromUrl;
+    if (effectiveLockedRoom && rooms.includes(effectiveLockedRoom)) {
+      sel.value = effectiveLockedRoom;
       sel.disabled = true;
       if (lockNote) {
-        lockNote.textContent = `🔒 ล็อกห้อง ${lockedRoomFromUrl} อัตโนมัติจาก QR Code`;
+        lockNote.textContent = lockedRoomFromUrl
+          ? `🔒 ล็อกห้อง ${effectiveLockedRoom} อัตโนมัติจาก QR Code`
+          : `🔒 ล็อกห้อง ${effectiveLockedRoom} ในเครื่องนี้แล้ว (ไม่สามารถเปลี่ยนเป็นห้องอื่นได้)`;
         lockNote.classList.remove('hidden');
       }
     } else if (rooms.length === 1) {
@@ -2167,14 +2186,16 @@ function setupSatisfactionRoomUI() {
       if (prevVal && rooms.includes(prevVal)) sel.value = prevVal;
       lockNote?.classList.add('hidden');
     }
-  } else if (lockedRoomFromUrl) {
+  } else if (effectiveLockedRoom) {
     sel.classList.remove('hidden');
     picker.classList.add('hidden');
-    sel.innerHTML = `<option value="${escapeHtmlAttr(lockedRoomFromUrl)}">${escapeHtml(lockedRoomFromUrl)}</option>`;
-    sel.value = lockedRoomFromUrl;
+    sel.innerHTML = `<option value="${escapeHtmlAttr(effectiveLockedRoom)}">${escapeHtml(effectiveLockedRoom)}</option>`;
+    sel.value = effectiveLockedRoom;
     sel.disabled = true;
     if (lockNote) {
-      lockNote.textContent = `🔒 ล็อกห้อง ${lockedRoomFromUrl} อัตโนมัติจาก QR Code`;
+      lockNote.textContent = lockedRoomFromUrl
+        ? `🔒 ล็อกห้อง ${effectiveLockedRoom} อัตโนมัติจาก QR Code`
+        : `🔒 ล็อกห้อง ${effectiveLockedRoom} ในเครื่องนี้แล้ว`;
       lockNote.classList.remove('hidden');
     }
   } else {

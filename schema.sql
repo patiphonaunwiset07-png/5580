@@ -667,3 +667,11 @@ $$;
 grant execute on function public.verify_satisfaction_pin(bigint, text) to anon, authenticated;
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- ล็อกห้องในแบบประเมินความพึงพอใจ (v82)
+-- ==============================================================================
+alter table public.survey_sessions add column if not exists sat_lock_room boolean default false;
+
+notify pgrst, 'reload schema';

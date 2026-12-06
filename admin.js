@@ -1012,6 +1012,8 @@ async function loadDashboard(isRealtime = false) {
       if (showQuizEl) showQuizEl.checked = settings.show_quiz_result !== false;
       const satLockEl = document.getElementById('set_satLockDevice');
       if (satLockEl) satLockEl.checked = settings.sat_lock_device !== false;
+      const satLockRoomEl = document.getElementById('set_satLockRoom');
+      if (satLockRoomEl) satLockRoomEl.checked = Boolean(settings.sat_lock_room);
       const satFpEl = document.getElementById('set_satUseFingerprint');
       if (satFpEl) satFpEl.checked = Boolean(settings.sat_use_fingerprint);
       const satPinEl = document.getElementById('set_satRequirePin');
@@ -3114,6 +3116,7 @@ async function saveAdminSettings() {
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
       show_quiz_result: document.getElementById('set_showQuizResult') ? document.getElementById('set_showQuizResult').checked : true,
       sat_lock_device: document.getElementById('set_satLockDevice') ? document.getElementById('set_satLockDevice').checked : true,
+      sat_lock_room: document.getElementById('set_satLockRoom') ? document.getElementById('set_satLockRoom').checked : false,
       sat_use_fingerprint: document.getElementById('set_satUseFingerprint') ? document.getElementById('set_satUseFingerprint').checked : false,
       sat_require_pin: document.getElementById('set_satRequirePin') ? document.getElementById('set_satRequirePin').checked : false,
       sat_require_coupon: document.getElementById('set_satRequireCoupon') ? document.getElementById('set_satRequireCoupon').checked : false,
