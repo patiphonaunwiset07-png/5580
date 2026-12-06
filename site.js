@@ -389,7 +389,8 @@ async function handleRealtimeUpdate(sourceTable) {
       document.getElementById('closedBox').classList.add('hidden');
       setupClassroomDropdown();
       renderStudentDropdown(prevSelectedId, prevNickInput);
-      document.getElementById('step1').classList.remove('hidden');
+      applySatisfactionStep1UI();
+  document.getElementById('step1').classList.remove('hidden');
       showToast('ครูได้เปิดรับคำตอบแบบสอบถามแล้ว!');
       const nowMs = Date.now();
       if (nowMs - lastStudentOpenNotifAt > 3000) {
@@ -1054,7 +1055,7 @@ async function submitForm() {
   btn.textContent = 'กำลังบันทึกข้อมูล...';
 
   try {
-    if (!appData.config.allowDuplicateSubmit) {
+    if (sType !== 'satisfaction' && !appData.config.allowDuplicateSubmit && selectedStudent) {
       const { data: exist } = await db
         .from('responses')
         .select('id')
@@ -1070,18 +1071,18 @@ async function submitForm() {
       }
     }
 
-    if (appData.config.useNickname !== false && userNickname) {
+    if (sType !== 'satisfaction' && selectedStudent && appData.config.useNickname !== false && userNickname) {
       await db.from('students').update({ nickname: userNickname }).eq('id', selectedStudent.id);
       selectedStudent.nickname = userNickname;
     }
 
     const insertPayload = {
       session_id: activeSessionId,
-      classroom: selectedStudent.classroom,
-      no: selectedStudent.no,
-      prefix: selectedStudent.prefix || '',
-      full_name: selectedStudent.fullName,
-      nickname: userNickname || '',
+      classroom: sType === 'satisfaction' ? 'ไม่ระบุห้อง' : (selectedStudent?.classroom || ''),
+      no: sType === 'satisfaction' ? '' : (selectedStudent?.no || ''),
+      prefix: '',
+      full_name: sType === 'satisfaction' ? 'ผู้ประเมิน (ไม่ระบุชื่อ)' : (selectedStudent?.fullName || ''),
+      nickname: sType === 'satisfaction' ? '' : (userNickname || ''),
       answers: normalizedAnswers
     };
     if (sType === 'quiz') {
@@ -1803,4 +1804,31 @@ async function submitContactDevMessage(pageSource = 'index') {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'ส่งข้อความถึงผู้พัฒนา'; }
   }
+}
+
+function applySatisfactionStep1UI() {
+  const isSat = (appData.config.sessionType || 'who_is_it') === 'satisfaction';
+  const directBox = document.getElementById('satisfactionDirectBox');
+  const idFields = document.getElementById('respondentIdentityFields');
+  const hintEl = document.getElementById('step1Hint');
+  if (!directBox || !idFields) return;
+
+  directBox.classList.toggle('hidden', !isSat);
+  idFields.classList.toggle('hidden', isSat);
+  if (isSat && hintEl) {
+    hintEl.textContent = 'ประเมินแบบไม่ระบุชื่อ • กดปุ่มด้านล่างเพื่อเข้าทำแบบประเมินความพึงพอใจได้ทันที';
+  }
+}
+
+function startSatisfactionDirect() {
+  selectedStudent = null;
+  userNickname = '';
+  document.getElementById('respondentLabel').textContent = 'ผู้ประเมิน (ไม่ระบุชื่อ)';
+  document.getElementById('ruleHint').textContent = 'แบบประเมินความพึงพอใจ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ';
+  renderQuestions();
+  updateProgress();
+  document.getElementById('step1').classList.add('hidden');
+  document.getElementById('step2').classList.remove('hidden');
+  document.getElementById('progressContainer').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }

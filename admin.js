@@ -991,6 +991,7 @@ async function loadDashboard(isRealtime = false) {
       renderSpecialModeSummary(settings.session_type || 'who_is_it', activeQuestions, students, responses);
     }
     if (typeof syncQuestionFormByMode === 'function') syncQuestionFormByMode();
+    if (typeof syncAdminTabsByMode === 'function') syncAdminTabsByMode();
 
     // กราฟแท่ง Top 10
     renderChart(leaderboard.slice(0, 10));
@@ -4535,5 +4536,48 @@ function renderSpecialModeSummary(sType, activeQuestions, students, responses) {
         ${itemStatsRows}
       </div>
     `;
+  }
+}
+
+function syncAdminTabsByMode() {
+  const sType = getActiveSessionType();
+  const certBtn = document.getElementById('tabBtn_certs');
+  const omrBtn = document.getElementById('tabBtn_omr');
+  const certNotice = document.getElementById('certsModeNotice');
+  const omrNotice = document.getElementById('omrModeNotice');
+
+  if (certBtn) {
+    certBtn.innerHTML = sType === 'quiz'
+      ? '🏅 ใบประกาศผลสอบ'
+      : sType === 'satisfaction'
+        ? '🏅 ใบขอบคุณผู้ประเมิน'
+        : '🏆 เกียรติบัตรดีเด่น';
+  }
+  if (omrBtn) {
+    omrBtn.innerHTML = sType === 'who_is_it'
+      ? '📷 สแกนใบฝน (OMR)'
+      : '📷 ใบฝน / สแกน';
+  }
+
+  if (certNotice) {
+    if (sType === 'who_is_it') {
+      certNotice.classList.add('hidden');
+    } else {
+      certNotice.classList.remove('hidden');
+      certNotice.textContent = sType === 'quiz'
+        ? 'ℹ️ รอบนี้เป็นโหมด "แบบทดสอบออนไลน์" — ปรับชื่อหน่วยงานและผู้ลงนามเพื่อพิมพ์ใบประกาศ/เกียรติบัตรผู้เข้าสอบได้เลย'
+        : 'ℹ️ รอบนี้เป็นโหมด "แบบประเมินความพึงพอใจ" — ปรับชื่อหน่วยงานและผู้ลงนามเพื่อพิมพ์ใบเกียรติบัตร/ใบขอบคุณได้เลย';
+    }
+  }
+
+  if (omrNotice) {
+    if (sType === 'who_is_it') {
+      omrNotice.classList.add('hidden');
+    } else {
+      omrNotice.classList.remove('hidden');
+      omrNotice.textContent = sType === 'quiz'
+        ? '⚠️ หมายเหตุ: ชุดใบฝน OMR ปัจจุบันออกแบบสำหรับโหมดเลือกเลขที่เพื่อน ("ใครเอ่ย") หากเป็นแบบทดสอบออนไลน์แนะนำให้นักเรียนทำผ่านลิงก์/QR Code ออนไลน์แทนครับ'
+        : '⚠️ หมายเหตุ: ชุดใบฝน OMR ปัจจุบันออกแบบสำหรับโหมดเลือกเลขที่เพื่อน ("ใครเอ่ย") หากเป็นแบบประเมินความพึงพอใจแนะนำให้นักเรียน/ผู้ตอบทำผ่านลิงก์/QR Code ออนไลน์แทนครับ';
+    }
   }
 }

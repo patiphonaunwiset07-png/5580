@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v65-separate-my-stats';
+const CACHE_NAME = 'who-is-it-v67-anon-satisfaction';
 const ASSETS = [
   './',
   './index.html',

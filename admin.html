@@ -113,9 +113,9 @@
 
         <div class="flex overflow-x-auto px-2 sm:px-4 text-xs sm:text-sm whitespace-nowrap">
           <button id="tabBtn_summary" onclick="switchTab('summary')" class="px-3 sm:px-4 py-3 text-slate-500 tab-active">📊 สรุปผล & กราฟ</button>
-          <button id="tabBtn_certs" onclick="switchTab('certs')" class="px-3 sm:px-4 py-3 text-slate-500">🏆 เกียรติบัตรดีเด่น</button>
+          <button id="tabBtn_certs" onclick="switchTab('certs')" class="px-3 sm:px-4 py-3 text-slate-500">🏆 เกียรติบัตร</button>
           <button id="tabBtn_responses" onclick="switchTab('responses')" class="px-3 sm:px-4 py-3 text-slate-500">📝 คำตอบรายคน</button>
-        <button id="tabBtn_omr" onclick="switchTab('omr')" class="px-3 sm:px-4 py-3 text-indigo-600 dark:text-indigo-400 font-semibold">📷 สแกนใบฝน (OMR)</button>
+        <button id="tabBtn_omr" onclick="switchTab('omr')" class="px-3 sm:px-4 py-3 text-indigo-600 dark:text-indigo-400 font-semibold">📷 สแกนใบฝน</button>
           <button id="tabBtn_students" onclick="switchTab('students')" class="px-3 sm:px-4 py-3 text-slate-500">👥 จัดการนักเรียน</button>
           <button id="tabBtn_questions" onclick="switchTab('questions')" class="px-3 sm:px-4 py-3 text-slate-500">❓ จัดการคำถาม</button>
           <button id="tabBtn_qr" onclick="switchTab('qr')" class="px-3 sm:px-4 py-3 text-slate-500">📱 QR Code</button>
@@ -210,6 +210,7 @@
 
       <!-- TAB 2: เกียรติบัตรดีเด่นอัตโนมัติ -->
       <div id="tab_certs" class="hidden space-y-4">
+        <div id="certsModeNotice" class="hidden px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200"></div>
         <!-- ปรับแต่งเกียรติบัตร: โลโก้โรงเรียน + ลายเซ็น PNG -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -337,6 +338,7 @@
 
       <!-- ==================== TAB: สแกนใบฝน ZipGrade (OMR) ==================== -->
       <div id="tab_omr" class="hidden space-y-5">
+        <div id="omrModeNotice" class="hidden px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-200"></div>
         <!-- ส่วนที่ 1: พิมพ์ใบฝนคำตอบแบบ ZipGrade -->
         <div class="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 sm:p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
