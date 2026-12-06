@@ -207,9 +207,68 @@
     </section>
   </main>
 
-  <footer class="max-w-3xl mx-auto px-4 pb-6 pt-2 text-center text-xs text-slate-400 dark:text-slate-500 no-print">
-    พัฒนาโดย นายปฏิภณ อุ่นวิเศษ
+  <footer class="max-w-3xl mx-auto px-4 pb-6 pt-2 text-center text-xs text-slate-400 dark:text-slate-500 no-print flex flex-wrap items-center justify-center gap-2">
+    <span>พัฒนาโดย นายปฏิภณ อุ่นวิเศษ</span>
+    <span>•</span>
+    <button type="button" onclick="openContactDevModal()" class="text-indigo-500 hover:text-indigo-600 dark:text-indigo-400 font-semibold underline underline-offset-2">
+      📩 ติดต่อผู้พัฒนา
+    </button>
   </footer>
+
+  <!-- Modal: ติดต่อผู้พัฒนา -->
+  <div id="contactDevModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeContactDevModal()">
+    <div class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl max-w-md w-full p-5 space-y-3.5 shadow-2xl border border-slate-200 dark:border-slate-700">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-sm">📩 ติดต่อผู้พัฒนา (นายปฏิภณ อุ่นวิเศษ)</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">แจ้งปัญหาการใช้งาน เสนอแนะ หรือสอบถามได้โดยตรง</p>
+        </div>
+        <button type="button" onclick="closeContactDevModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none px-1">&times;</button>
+      </div>
+      <div class="space-y-2.5 text-xs">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold mb-1">สถานะผู้ส่ง</label>
+            <select id="devMsgRole" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800">
+              <option value="นักเรียน">🎓 นักเรียน</option>
+              <option value="ครู">👩‍🏫 ครู / บุคลากร</option>
+              <option value="อื่นๆ">👤 อื่นๆ</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">หัวข้อ</label>
+            <select id="devMsgTopic" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800">
+              <option value="แจ้งปัญหาการใช้งาน">🛠️ แจ้งปัญหาการใช้งาน</option>
+              <option value="เสนอแนะเพิ่มเติม">💡 เสนอแนะเพิ่มเติม</option>
+              <option value="สอบถามทั่วไป">💬 สอบถามทั่วไป</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-semibold mb-1">ชื่อผู้ติดต่อ *</label>
+            <input id="devMsgName" type="text" placeholder="เช่น นายสมชาย ใจดี" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">ชั้น/ห้อง (ถ้ามี)</label>
+            <input id="devMsgRoom" type="text" placeholder="เช่น ม.3/2" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">ช่องทางติดต่อกลับ (LINE / เบอร์โทร / อีเมล • ไม่บังคับ)</label>
+          <input id="devMsgContact" type="text" placeholder="เช่น LINE: @xxx หรือ 08x-xxx-xxxx" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">รายละเอียดข้อความ *</label>
+          <textarea id="devMsgText" rows="3" placeholder="พิมพ์รายละเอียดปัญหาหรือข้อความที่ต้องการแจ้ง..." class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 resize-none"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeContactDevModal()" class="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium">ยกเลิก</button>
+        <button id="devMsgSubmitBtn" type="button" onclick="submitContactDevMessage('index')" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">ส่งข้อความถึงผู้พัฒนา</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal: นักเรียนดูผลโหวตของตัวเอง (Radar Chart) -->
   <div id="myStatsModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeMyStatsModal()">

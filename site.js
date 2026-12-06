@@ -1465,3 +1465,54 @@ async function removeStudentSelfAvatar() {
     showToast('ลบรูปโปรไฟล์ไม่สำเร็จ: ' + err.message, true);
   }
 }
+
+
+// ================= ติดต่อผู้พัฒนา (v61) =================
+function openContactDevModal() {
+  const nameEl = document.getElementById('devMsgName');
+  const roomEl = document.getElementById('devMsgRoom');
+  if (typeof selectedStudent !== 'undefined' && selectedStudent) {
+    if (nameEl && !nameEl.value) nameEl.value = selectedStudent.fullName || '';
+    if (roomEl && !roomEl.value) roomEl.value = selectedStudent.classroom || '';
+  }
+  document.getElementById('contactDevModal')?.classList.remove('hidden');
+}
+
+function closeContactDevModal() {
+  document.getElementById('contactDevModal')?.classList.add('hidden');
+}
+
+async function submitContactDevMessage(pageSource = 'index') {
+  const role = document.getElementById('devMsgRole')?.value || 'นักเรียน';
+  const topic = document.getElementById('devMsgTopic')?.value || 'แจ้งปัญหาการใช้งาน';
+  const sender_name = (document.getElementById('devMsgName')?.value || '').trim();
+  const classroom = (document.getElementById('devMsgRoom')?.value || '').trim();
+  const contact_info = (document.getElementById('devMsgContact')?.value || '').trim();
+  const message = (document.getElementById('devMsgText')?.value || '').trim();
+  const btn = document.getElementById('devMsgSubmitBtn');
+
+  if (!sender_name) return showToast('กรุณากรอกชื่อผู้ติดต่อ', true);
+  if (!message) return showToast('กรุณากรอกรายละเอียดข้อความ', true);
+
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่ง...'; }
+  try {
+    const { error } = await db.from('developer_messages').insert([{
+      sender_role: role,
+      sender_name,
+      classroom,
+      contact_info,
+      topic,
+      message,
+      page_source: pageSource,
+      status: 'unread'
+    }]);
+    if (error) throw error;
+    document.getElementById('devMsgText').value = '';
+    closeContactDevModal();
+    showToast('ส่งข้อความถึงผู้พัฒนาเรียบร้อยแล้ว ขอบคุณครับ!');
+  } catch (err) {
+    showToast('ส่งข้อความไม่สำเร็จ: ' + (err.message || err), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'ส่งข้อความถึงผู้พัฒนา'; }
+  }
+}

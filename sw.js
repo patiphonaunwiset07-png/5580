@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v60-web-footer-only';
+const CACHE_NAME = 'who-is-it-v61-contact-dev';
 const ASSETS = [
   './',
   './index.html',

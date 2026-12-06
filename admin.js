@@ -124,6 +124,7 @@ async function resolveUserRoleAndUI(user) {
 
   const badgeEl = document.getElementById('adminRoleBadge');
   const teacherTabBtn = document.getElementById('tabBtn_teachers');
+  const devMsgsTabBtn = document.getElementById('tabBtn_devmsgs');
   const masterTabBtn = document.getElementById('tabBtn_master');
   const openMasterBtn = document.getElementById('openMasterTabShortcutBtn');
   const directUploadWrap = document.getElementById('studentDirectFileUploadWrap');
@@ -139,12 +140,14 @@ async function resolveUserRoleAndUI(user) {
     }
     teacherTabBtn?.classList.remove('hidden');
     masterTabBtn?.classList.remove('hidden');
+    devMsgsTabBtn?.classList.remove('hidden');
     openMasterBtn?.classList.remove('hidden');
     directUploadWrap?.classList.remove('hidden');
     downloadTplInline?.classList.remove('hidden');
     teacherHint?.classList.add('hidden');
     if (toolsTitle) toolsTitle.textContent = '📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)';
     await loadTeachersList();
+    await loadDevMessages();
   } else {
     if (badgeEl) {
       badgeEl.textContent = '👩‍🏫 ครู (จัดการคำถาม & นักเรียน)';
@@ -153,6 +156,7 @@ async function resolveUserRoleAndUI(user) {
     }
     teacherTabBtn?.classList.add('hidden');
     masterTabBtn?.classList.add('hidden');
+    devMsgsTabBtn?.classList.add('hidden');
     openMasterBtn?.classList.add('hidden');
     directUploadWrap?.classList.add('hidden');
     downloadTplInline?.classList.add('hidden');
@@ -739,10 +743,11 @@ function subscribeRealtime() {
 }
 
 function switchTab(tab) {
-  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers'].forEach(t => {
+  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'devmsgs'].forEach(t => {
     document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
     document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);
   });
+  if (tab === 'devmsgs' && typeof loadDevMessages === 'function') loadDevMessages();
   if (tab === 'omr' && typeof refreshOmrTab === 'function') {
     refreshOmrTab();
   } else if (tab !== 'omr' && typeof stopOmrCamera === 'function') {
@@ -3971,4 +3976,174 @@ function exportMasterRosterExcel() {
   XLSX.utils.book_append_sheet(wb, ws, 'คลังรายชื่อกลาง');
   XLSX.writeFile(wb, 'คลังรายชื่อกลางโรงเรียน_ใครเอ่ย.xlsx');
   showToast('ส่งออกไฟล์คลังรายชื่อกลางเรียบร้อยแล้ว');
+}
+
+
+// ================= กล่องข้อความติดต่อผู้พัฒนา (v61) =================
+let devMessagesCache = [];
+let devMsgCurrentFilter = 'all';
+
+function openContactDevModal() {
+  const contactEl = document.getElementById('devMsgContact');
+  if (currentAdminUser?.email && contactEl && !contactEl.value) {
+    contactEl.value = currentAdminUser.email;
+  }
+  document.getElementById('contactDevModal')?.classList.remove('hidden');
+}
+
+function closeContactDevModal() {
+  document.getElementById('contactDevModal')?.classList.add('hidden');
+}
+
+async function submitContactDevMessage(pageSource = 'admin') {
+  const role = document.getElementById('devMsgRole')?.value || 'ครู';
+  const topic = document.getElementById('devMsgTopic')?.value || 'แจ้งปัญหาการใช้งาน';
+  const sender_name = (document.getElementById('devMsgName')?.value || '').trim();
+  const classroom = (document.getElementById('devMsgRoom')?.value || '').trim();
+  const contact_info = (document.getElementById('devMsgContact')?.value || '').trim();
+  const message = (document.getElementById('devMsgText')?.value || '').trim();
+  const btn = document.getElementById('devMsgSubmitBtn');
+
+  if (!sender_name) return showToast('กรุณากรอกชื่อผู้ติดต่อ', true);
+  if (!message) return showToast('กรุณากรอกรายละเอียดข้อความ', true);
+
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่ง...'; }
+  try {
+    const { error } = await db.from('developer_messages').insert([{
+      sender_role: role,
+      sender_name,
+      classroom,
+      contact_info,
+      topic,
+      message,
+      page_source: pageSource,
+      status: 'unread'
+    }]);
+    if (error) throw error;
+    document.getElementById('devMsgText').value = '';
+    closeContactDevModal();
+    showToast('ส่งข้อความถึงผู้พัฒนาเรียบร้อยแล้ว!');
+    if (currentAdminRole === 'super_admin') loadDevMessages();
+  } catch (err) {
+    showToast('ส่งข้อความไม่สำเร็จ: ' + (err.message || err), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'ส่งข้อความถึงผู้พัฒนา'; }
+  }
+}
+
+async function loadDevMessages() {
+  if (currentAdminRole !== 'super_admin') return;
+  try {
+    const { data, error } = await db
+      .from('developer_messages')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) {
+      const box = document.getElementById('devMsgsList');
+      if (box) box.innerHTML = '<div class="text-center text-xs text-amber-600 py-6">ยังไม่ได้สร้างตาราง developer_messages ใน Supabase (กรุณารัน SQL อัปเดตก่อนใช้งาน)</div>';
+      return;
+    }
+    devMessagesCache = data || [];
+    updateDevMsgsBadge();
+    renderDevMessages();
+  } catch (_) {}
+}
+
+function updateDevMsgsBadge() {
+  const badge = document.getElementById('devMsgsUnreadBadge');
+  if (!badge) return;
+  const unread = devMessagesCache.filter(m => (m.status || 'unread') === 'unread').length;
+  if (unread > 0) {
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+  }
+}
+
+function setDevMsgFilter(filter) {
+  devMsgCurrentFilter = filter;
+  ['all', 'unread', 'read', 'resolved'].forEach(f => {
+    const btn = document.getElementById('devMsgFilter_' + f);
+    if (!btn) return;
+    btn.className = f === filter
+      ? 'px-3 py-1.5 rounded-full bg-indigo-600 text-white font-semibold'
+      : 'px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold';
+  });
+  renderDevMessages();
+}
+
+function renderDevMessages() {
+  const box = document.getElementById('devMsgsList');
+  if (!box) return;
+  const list = devMsgCurrentFilter === 'all'
+    ? devMessagesCache
+    : devMessagesCache.filter(m => (m.status || 'unread') === devMsgCurrentFilter);
+
+  if (!list.length) {
+    box.innerHTML = '<div class="text-center text-xs text-slate-400 py-8">ไม่มีข้อความในหมวดหมู่นี้</div>';
+    return;
+  }
+
+  const statusMeta = {
+    unread: { label: 'ยังไม่อ่าน', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' },
+    read: { label: 'อ่านแล้ว', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+    resolved: { label: 'แก้ไขแล้ว', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' }
+  };
+
+  box.innerHTML = list.map(m => {
+    const st = statusMeta[m.status || 'unread'] || statusMeta.unread;
+    const dt = m.created_at ? new Date(m.created_at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const isUnread = (m.status || 'unread') === 'unread';
+    return `
+      <div class="p-3.5 rounded-xl border ${isUnread ? 'border-rose-300 dark:border-rose-700 bg-rose-50/40 dark:bg-rose-900/10' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40'} space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="px-2 py-0.5 rounded-full font-bold ${st.cls}">${st.label}</span>
+            <span class="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 font-semibold">${escapeHtml(m.sender_role || 'นักเรียน')}</span>
+            <span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(m.sender_name || '-')}</span>
+            ${m.classroom ? `<span class="text-slate-500">(${escapeHtml(m.classroom)})</span>` : ''}
+          </div>
+          <span class="text-[11px] text-slate-400">${escapeHtml(dt)}</span>
+        </div>
+        <div class="text-xs font-semibold text-amber-700 dark:text-amber-300">หัวข้อ: ${escapeHtml(m.topic || '-')}</div>
+        <div class="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap bg-slate-50 dark:bg-slate-800/60 rounded-lg p-2.5 border border-slate-200/70 dark:border-slate-700/70">${escapeHtml(m.message || '')}</div>
+        ${m.contact_info ? `<div class="text-[11px] text-slate-500">📞 ช่องทางติดต่อกลับ: <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(m.contact_info)}</span></div>` : ''}
+        <div class="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+          ${m.status !== 'read' ? `<button type="button" onclick="updateDevMsgStatus(${m.id}, 'read')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-semibold">✓ ทำเครื่องหมายว่าอ่านแล้ว</button>` : ''}
+          ${m.status !== 'resolved' ? `<button type="button" onclick="updateDevMsgStatus(${m.id}, 'resolved')" class="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[11px] font-semibold">✅ แก้ไขเรียบร้อย</button>` : ''}
+          <button type="button" onclick="deleteDevMessage(${m.id})" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[11px] font-semibold">🗑️ ลบ</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function updateDevMsgStatus(id, status) {
+  try {
+    const { error } = await db.from('developer_messages').update({ status }).eq('id', id);
+    if (error) throw error;
+    const item = devMessagesCache.find(m => m.id === id);
+    if (item) item.status = status;
+    updateDevMsgsBadge();
+    renderDevMessages();
+    showToast('อัปเดตสถานะข้อความแล้ว');
+  } catch (err) {
+    showToast('อัปเดตไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+async function deleteDevMessage(id) {
+  if (!confirm('ยืนยันลบข้อความนี้?')) return;
+  try {
+    const { error } = await db.from('developer_messages').delete().eq('id', id);
+    if (error) throw error;
+    devMessagesCache = devMessagesCache.filter(m => m.id !== id);
+    updateDevMsgsBadge();
+    renderDevMessages();
+    showToast('ลบข้อความเรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('ลบไม่สำเร็จ: ' + err.message, true);
+  }
 }
