@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v63-mode-render-fix';
+const CACHE_NAME = 'who-is-it-v64-session-type-fix';
 const ASSETS = [
   './',
   './index.html',

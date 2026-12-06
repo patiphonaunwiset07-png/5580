@@ -250,7 +250,9 @@ async function fetchAllSurveyData(isInitial = false) {
     use_nickname: sessionRow.use_nickname !== false,
     allow_my_stats: sessionRow.allow_my_stats !== false,
     close_at: sessionRow.close_at || null,
-    allow_text_answer: Boolean(sessionRow.allow_text_answer)
+    allow_text_answer: Boolean(sessionRow.allow_text_answer),
+    session_type: sessionRow.session_type || 'who_is_it',
+    show_quiz_result: sessionRow.show_quiz_result !== false
   };
 
   document.getElementById('siteTitle').textContent = settings.site_title;
