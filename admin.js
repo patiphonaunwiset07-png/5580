@@ -739,10 +739,15 @@ function subscribeRealtime() {
 }
 
 function switchTab(tab) {
-  ['summary', 'certs', 'responses', 'students', 'questions', 'qr', 'settings', 'master', 'teachers'].forEach(t => {
+  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers'].forEach(t => {
     document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
     document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);
   });
+  if (tab === 'omr' && typeof refreshOmrTab === 'function') {
+    refreshOmrTab();
+  } else if (tab !== 'omr' && typeof stopOmrCamera === 'function') {
+    stopOmrCamera();
+  }
 }
 
 async function loadDashboard(isRealtime = false) {
@@ -878,7 +883,8 @@ async function loadDashboard(isRealtime = false) {
       };
     });
 
-    dashboardCache = { allStudents, allResponses, students, questions, activeQuestions, responses, leaderboard, topByQuestion, selectedRoom };
+    dashboardCache = { allStudents, allResponses, students, questions, activeQuestions, responses, leaderboard, topByQuestion, selectedRoom, settings };
+    if (typeof refreshOmrTab === 'function') refreshOmrTab();
     renderRoomPills();
 
     // อัปเดตตัวเลือกห้องในแท็บ QR Code

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'who-is-it-v55-room-label';
+const CACHE_NAME = 'who-is-it-v56-zipgrade-omr';
 const ASSETS = [
   './',
   './index.html',
   './site.js',
   './admin.html',
   './admin.js',
+  './omr.js',
   './reset-password.html',
   './reset-password.js',
   './config.js',

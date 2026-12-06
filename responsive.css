@@ -409,3 +409,50 @@
     font-size: 17pt !important;
   }
 }
+
+
+/* ================= ใบฝนคำตอบแบบ ZipGrade (OMR A4 แนวตั้ง v56) ================= */
+.omr-svg-sheet {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #ffffff;
+}
+
+@media print {
+  body.printing-omr > *:not(#topLevelOmrPrintRoot) {
+    display: none !important;
+  }
+  body.printing-omr #topLevelOmrPrintRoot {
+    display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+  body.printing-omr #topLevelOmrPrintRoot * {
+    visibility: visible !important;
+  }
+  body.printing-omr .omr-print-page {
+    width: 210mm !important;
+    height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    overflow: hidden !important;
+  }
+  body.printing-omr .omr-print-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+  body.printing-omr .omr-svg-sheet {
+    width: 210mm !important;
+    height: 297mm !important;
+  }
+}
