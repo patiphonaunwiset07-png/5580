@@ -1173,7 +1173,7 @@
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-2 border-b dark:border-slate-700 pb-3">
             <div>
-              <h4 class="font-bold text-base text-slate-900 dark:text-white">👑 เพิ่มบัญชีครู &amp; กำหนดสิทธิ์การใช้งาน (3 ระดับ)</h4>
+              <h4 class="font-bold text-base text-slate-900 dark:text-white">👑 เพิ่มบัญชีผู้ใช้งาน &amp; กำหนดสิทธิ์การใช้งาน (4 ระดับ)</h4>
               <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 ผู้ดูแลระบบสูงสุดสามารถสร้างบัญชีให้ครูเข้าใช้งานได้ทันที โดยไม่หลุดออกจากระบบของตัวเอง
               </p>
@@ -1199,8 +1199,10 @@
             <div>
               <label class="block font-semibold mb-1">ระดับสิทธิ์</label>
               <select id="newTeacherRole" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none">
-                <option value="teacher">👩‍🏫 ครู (เพิ่ม/ลบคำถาม &amp; นักเรียน)</option>
-                <option value="super_admin">👑 ผู้ดูแลระบบ (ทำได้ทุกอย่าง + เพิ่มครู)</option>
+                <option value="viewer">👀 ผู้ช่วยดูผล (ดูผล/กราฟ/คำตอบ/PDF/Excel อย่างเดียว)</option>
+                <option value="teacher">👩‍🏫 ครู (จัดการรอบ/คำถาม/นักเรียนของตน)</option>
+                <option value="staff_admin">🛠️ ผู้ดูแลระบบประจำ (จัดการหลายรอบ &amp; คลังรายชื่อ)</option>
+                <option value="super_admin">👑 ผู้ดูแลระบบสูงสุด (ทำได้ทุกอย่าง + จัดการครู)</option>
               </select>
             </div>
             <div class="flex items-end">

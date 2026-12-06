@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v91-clean-verify-popup';
+const CACHE_NAME = 'who-is-it-v95-four-role-levels-final';
 const ASSETS = [
   './',
   './index.html',

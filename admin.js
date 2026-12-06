@@ -122,6 +122,54 @@ async function resolveUserRoleAndUI(user) {
     currentAdminRole = 'teacher';
   }
 
+const ROLE_META = {
+  super_admin: {
+    label: '👑 ผู้ดูแลระบบสูงสุด',
+    badgeText: '👑 ผู้ดูแลระบบสูงสุด (ทำได้ทุกอย่าง)',
+    badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0',
+    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300'
+  },
+  staff_admin: {
+    label: '🛠️ ผู้ดูแลระบบประจำ',
+    badgeText: '🛠️ ผู้ดูแลระบบประจำ (จัดการรอบ & คลังรายชื่อ)',
+    badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-200 border border-purple-400/40 shrink-0',
+    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-300'
+  },
+  teacher: {
+    label: '👩‍🏫 ครู',
+    badgeText: '👩‍🏫 ครู (จัดการคำถาม & นักเรียน)',
+    badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0',
+    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300'
+  },
+  viewer: {
+    label: '👀 ผู้ช่วยดูผล',
+    badgeText: '👀 ผู้ช่วยดูผล (ดูผล & ส่งออกรายงาน)',
+    badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-500/20 text-slate-200 border border-slate-400/40 shrink-0',
+    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300'
+  }
+};
+
+function getRoleMeta(role) {
+  return ROLE_META[role] || ROLE_META.teacher;
+}
+
+function canManageAccounts() {
+  return currentAdminRole === 'super_admin';
+}
+
+function canManageMasterRoster() {
+  return currentAdminRole === 'super_admin' || currentAdminRole === 'staff_admin';
+}
+
+function canPullAllMasterRooms() {
+  return currentAdminRole === 'super_admin' || currentAdminRole === 'staff_admin';
+}
+
+function canEditContent() {
+  return currentAdminRole === 'super_admin' || currentAdminRole === 'staff_admin' || currentAdminRole === 'teacher';
+}
+
+function applyRolePermissionsToUI() {
   const badgeEl = document.getElementById('adminRoleBadge');
   const teacherTabBtn = document.getElementById('tabBtn_teachers');
   const devMsgsTabBtn = document.getElementById('tabBtn_devmsgs');
@@ -132,42 +180,54 @@ async function resolveUserRoleAndUI(user) {
   const toolsTitle = document.getElementById('studentToolsCardTitle');
   const teacherHint = document.getElementById('teacherRosterRoleHint');
 
-  if (currentAdminRole === 'super_admin') {
-    if (badgeEl) {
-      badgeEl.textContent = '👑 ผู้ดูแลระบบ (ทำได้ทุกอย่าง)';
-      badgeEl.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0';
-      badgeEl.classList.remove('hidden');
-    }
-    teacherTabBtn?.classList.remove('hidden');
-    masterTabBtn?.classList.remove('hidden');
-    devMsgsTabBtn?.classList.remove('hidden');
-    openMasterBtn?.classList.remove('hidden');
-    directUploadWrap?.classList.remove('hidden');
-    downloadTplInline?.classList.remove('hidden');
-    teacherHint?.classList.add('hidden');
-    if (toolsTitle) toolsTitle.textContent = '📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)';
+  const meta = getRoleMeta(currentAdminRole);
+  if (badgeEl) {
+    badgeEl.textContent = meta.badgeText;
+    badgeEl.className = meta.badgeCls;
+    badgeEl.classList.remove('hidden');
+  }
+
+  const showAccounts = canManageAccounts();
+  const showMaster = canManageMasterRoster();
+  const isViewer = currentAdminRole === 'viewer';
+
+  teacherTabBtn?.classList.toggle('hidden', !showAccounts);
+  devMsgsTabBtn?.classList.toggle('hidden', !showAccounts);
+  masterTabBtn?.classList.toggle('hidden', !showMaster);
+  openMasterBtn?.classList.toggle('hidden', !showMaster);
+  directUploadWrap?.classList.toggle('hidden', !showMaster);
+  downloadTplInline?.classList.toggle('hidden', !showMaster);
+  teacherHint?.classList.toggle('hidden', showMaster || isViewer);
+
+  if (toolsTitle) {
+    toolsTitle.textContent = showMaster
+      ? '📥 นำเข้ารายชื่อจากไฟล์ (.xlsx, .xls, .csv)'
+      : isViewer
+        ? '📄 รายงาน & ส่งออกรายชื่อ (โหมดดูผล)'
+        : '🪪 เครื่องมือจัดการ PIN & ส่งออกรายชื่อ';
+  }
+
+  // ซ่อน/ล็อกปุ่มแก้ไขและลบบนหน้าแอดมินเมื่อเป็นสิทธิ์ผู้ช่วยดูผล (viewer)
+  const writeSelectorIds = [
+    'saveSettingsBtn', 'deleteAllResponsesBtn', 'deleteSelectedResponsesBtn',
+    'createTeacherBtn', 'pullMasterRosterBtn'
+  ];
+  writeSelectorIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', isViewer);
+  });
+}
+
+  applyRolePermissionsToUI();
+  if (canManageAccounts()) {
     await loadTeachersList();
     await loadDevMessages();
-  } else {
-    if (badgeEl) {
-      badgeEl.textContent = '👩‍🏫 ครู (จัดการคำถาม & นักเรียน)';
-      badgeEl.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0';
-      badgeEl.classList.remove('hidden');
-    }
-    teacherTabBtn?.classList.add('hidden');
-    masterTabBtn?.classList.add('hidden');
-    devMsgsTabBtn?.classList.add('hidden');
-    openMasterBtn?.classList.add('hidden');
-    directUploadWrap?.classList.add('hidden');
-    downloadTplInline?.classList.add('hidden');
-    teacherHint?.classList.remove('hidden');
-    if (toolsTitle) toolsTitle.textContent = '🪪 เครื่องมือจัดการ PIN & ส่งออกรายชื่อ';
   }
   return currentAdminRole;
 }
 
 async function loadTeachersList() {
-  if (currentAdminRole !== 'super_admin') return;
+  if (!canManageAccounts()) return;
   try {
     const { data, error } = await db
       .from('user_roles')
@@ -195,21 +255,27 @@ function renderTeachersTable() {
 
   tbody.innerHTML = allTeachersCache.map(t => {
     const isMe = currentAdminUser && t.user_id === currentAdminUser.id;
-    const isSuper = t.role === 'super_admin';
-    const roleBadge = isSuper
-      ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">👑 ผู้ดูแลระบบสูงสุด</span>'
-      : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300">👩‍🏫 ครู</span>';
+    const rKey = t.role || 'teacher';
+    const rMeta = getRoleMeta(rKey);
+    const roleBadge = `<span class="${rMeta.pillCls}">${rMeta.label}</span>`;
     const statusBadge = t.is_active !== false
       ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">เปิดใช้งาน</span>'
       : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">ระงับสิทธิ์</span>';
 
+    const roleSelectHtml = `
+      <select onchange="toggleTeacherRole('${escapeJs(t.user_id)}', this.value)" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-[11px] bg-white dark:bg-slate-800 mr-2">
+        <option value="viewer" ${rKey === 'viewer' ? 'selected' : ''}>👀 ผู้ช่วยดูผล</option>
+        <option value="teacher" ${rKey === 'teacher' ? 'selected' : ''}>👩‍🏫 ครู</option>
+        <option value="staff_admin" ${rKey === 'staff_admin' ? 'selected' : ''}>🛠️ ผู้ดูแลระบบประจำ</option>
+        <option value="super_admin" ${rKey === 'super_admin' ? 'selected' : ''}>👑 ผู้ดูแลระบบสูงสุด</option>
+      </select>
+    `;
+
     const actionsHtml = isMe
       ? '<span class="text-[11px] text-slate-400 italic">บัญชีของคุณปัจจุบัน</span>'
       : `
-        <button type="button" onclick="toggleTeacherRole('${escapeJs(t.user_id)}', '${isSuper ? 'teacher' : 'super_admin'}')" class="text-indigo-600 hover:underline mr-2.5 font-medium">
-          ${isSuper ? 'ปรับเป็นครู' : 'ตั้งเป็นผู้ดูแลระบบ'}
-        </button>
-        <button type="button" onclick="toggleTeacherActive('${escapeJs(t.user_id)}', ${t.is_active === false ? 'true' : 'false'})" class="${t.is_active === false ? 'text-emerald-600' : 'text-amber-600'} hover:underline mr-2.5 font-medium">
+        ${roleSelectHtml}
+        <button type="button" onclick="toggleTeacherActive('${escapeJs(t.user_id)}', ${t.is_active === false ? 'true' : 'false'})" class="${t.is_active === false ? 'text-emerald-600' : 'text-amber-600'} hover:underline mr-2 font-medium">
           ${t.is_active === false ? 'เปิดสิทธิ์' : 'ระงับสิทธิ์'}
         </button>
         <button type="button" onclick="deleteTeacherAccount('${escapeJs(t.user_id)}', '${escapeJs(t.email || '')}', '${escapeJs(t.full_name || '')}')" class="text-rose-600 hover:underline font-semibold">
@@ -352,9 +418,12 @@ async function createTeacherAccount() {
 }
 
 async function toggleTeacherRole(userId, nextRole) {
-  if (currentAdminRole !== 'super_admin') return;
-  const label = nextRole === 'super_admin' ? 'ผู้ดูแลระบบสูงสุด' : 'ครู';
-  if (!confirm(`ยืนยันเปลี่ยนระดับสิทธิ์บัญชีนี้เป็น "${label}" ใช่หรือไม่?`)) return;
+  if (!canManageAccounts()) return;
+  const label = getRoleMeta(nextRole).label;
+  if (!confirm(`ยืนยันเปลี่ยนระดับสิทธิ์บัญชีนี้เป็น "${label}" ใช่หรือไม่?`)) {
+    renderTeachersTable();
+    return;
+  }
   try {
     const { error } = await db.from('user_roles').update({ role: nextRole }).eq('user_id', userId);
     if (error) throw error;
@@ -3905,7 +3974,7 @@ function isAllowedMasterPullRoom(roomName) {
 function renderMasterPullOptions() {
   const metaEl = document.getElementById('masterPullMetaText');
   const sel = document.getElementById('masterPullRoomSelect');
-  const isSuper = currentAdminRole === 'super_admin';
+  const isSuper = canPullAllMasterRooms();
   const roomCounts = {};
   masterRosterCache.forEach(s => {
     const r = (s.classroom || 'ทั่วไป').trim();
@@ -3943,7 +4012,7 @@ async function pullFromMasterRosterToSession() {
   if (!masterRosterCache.length) {
     return showToast('ยังไม่มีรายชื่อในคลังกลาง กรุณาให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์ก่อน', true);
   }
-  const isSuper = currentAdminRole === 'super_admin';
+  const isSuper = canPullAllMasterRooms();
   const room = (document.getElementById('masterPullRoomSelect')?.value || '').trim();
   const mode = document.getElementById('masterPullModeSelect')?.value || 'append';
   const btn = document.getElementById('pullMasterRosterBtn');
@@ -4036,8 +4105,8 @@ async function pullFromMasterRosterToSession() {
 }
 
 function handleMasterFileSelect(e) {
-  if (currentAdminRole !== 'super_admin') {
-    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่อัปโหลดไฟล์เข้าคลังกลางได้', true);
+  if (!canManageMasterRoster()) {
+    return showToast('เฉพาะผู้ดูแลระบบประจำหรือผู้ดูแลระบบสูงสุดเท่านั้นที่อัปโหลดไฟล์เข้าคลังกลางได้', true);
   }
   const file = e?.target?.files?.[0];
   if (!file) return;
@@ -4158,8 +4227,8 @@ function handleMasterFileSelect(e) {
 }
 
 async function confirmImportMasterRoster() {
-  if (currentAdminRole !== 'super_admin') {
-    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่นำเข้าคลังกลางได้', true);
+  if (!canManageMasterRoster()) {
+    return showToast('เฉพาะผู้ดูแลระบบประจำหรือผู้ดูแลระบบสูงสุดเท่านั้นที่นำเข้าคลังกลางได้', true);
   }
   if (!parsedMasterStudents.length) return showToast('กรุณาเลือกไฟล์ก่อน', true);
 
@@ -4206,8 +4275,8 @@ async function confirmImportMasterRoster() {
 }
 
 async function addSingleMasterStudent() {
-  if (currentAdminRole !== 'super_admin') {
-    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มรายชื่อในคลังกลางได้', true);
+  if (!canManageMasterRoster()) {
+    return showToast('เฉพาะผู้ดูแลระบบประจำหรือผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มรายชื่อในคลังกลางได้', true);
   }
   const classroom = (document.getElementById('masterAddClass')?.value || 'ม.1/1').trim() || 'ทั่วไป';
   let no = (document.getElementById('masterAddNo')?.value || '').trim();
