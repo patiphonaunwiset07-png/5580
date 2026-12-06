@@ -313,6 +313,7 @@
               <input id="respSearchInput" type="text" oninput="renderFilteredResponses()" placeholder="🔍 ค้นหาชื่อ/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
               <button onclick="openIndividualPdfModal()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">🖨️ พิมพ์ใบตอบรายคน (PDF)</button>
               <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ ดาวน์โหลด Excel</button>
+              <button id="deleteSelectedResponsesBtn" onclick="deleteSelectedResponses()" class="hidden text-xs bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg font-medium">🗑️ ลบที่เลือก (0)</button>
               <button id="deleteAllResponsesBtn" onclick="deleteAllResponses()" class="text-xs bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-lg font-medium">🗑️ ลบทั้งหมด</button>
             </div>
           </div>
@@ -321,6 +322,9 @@
             <table class="w-full text-left text-xs whitespace-nowrap">
               <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                 <tr>
+                  <th class="px-3 py-2 w-8 text-center">
+                    <input id="respSelectAllCheck" type="checkbox" onchange="toggleSelectAllResponses(this.checked)" class="w-4 h-4 rounded accent-indigo-600 cursor-pointer" title="เลือกทั้งหมด" />
+                  </th>
                   <th class="px-3 py-2">เวลาส่ง</th>
                   <th class="px-3 py-2">ห้อง</th>
                   <th class="px-3 py-2">เลขที่</th>

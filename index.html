@@ -185,7 +185,43 @@
         <select id="satClassroomSelect" onchange="onSatClassroomChange()" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800">
           <option value="">-- กรุณาเลือกชั้นเรียน / ห้อง --</option>
         </select>
-        <input id="satClassroomTextInput" type="text" oninput="onSatClassroomChange()" placeholder="พิมพ์ชั้นเรียน / ห้อง (เช่น ม.3/2) หรือเว้นว่าง" class="hidden w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
+        <div id="satRoomPickerWrap" class="hidden grid grid-cols-2 gap-2">
+          <select id="satGradeSelect" onchange="onSatGradeChange()" class="rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800">
+            <option value="">-- เลือกระดับชั้น --</option>
+            <option value="ม.1">ม.1</option>
+            <option value="ม.2">ม.2</option>
+            <option value="ม.3">ม.3</option>
+            <option value="ม.4">ม.4</option>
+            <option value="ม.5">ม.5</option>
+            <option value="ม.6">ม.6</option>
+            <option value="ป.1">ป.1</option>
+            <option value="ป.2">ป.2</option>
+            <option value="ป.3">ป.3</option>
+            <option value="ป.4">ป.4</option>
+            <option value="ป.5">ป.5</option>
+            <option value="ป.6">ป.6</option>
+            <option value="ปวช.1">ปวช.1</option>
+            <option value="ปวช.2">ปวช.2</option>
+            <option value="ปวช.3">ปวช.3</option>
+            <option value="ครู/บุคลากร">ครู/บุคลากร</option>
+            <option value="บุคคลทั่วไป">บุคคลทั่วไป</option>
+          </select>
+          <select id="satSectionSelect" onchange="onSatClassroomChange()" class="rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800">
+            <option value="">-- เลือกห้อง/ทับ --</option>
+            <option value="1">ห้อง 1 (/1)</option>
+            <option value="2">ห้อง 2 (/2)</option>
+            <option value="3">ห้อง 3 (/3)</option>
+            <option value="4">ห้อง 4 (/4)</option>
+            <option value="5">ห้อง 5 (/5)</option>
+            <option value="6">ห้อง 6 (/6)</option>
+            <option value="7">ห้อง 7 (/7)</option>
+            <option value="8">ห้อง 8 (/8)</option>
+            <option value="9">ห้อง 9 (/9)</option>
+            <option value="10">ห้อง 10 (/10)</option>
+            <option value="11">ห้อง 11 (/11)</option>
+            <option value="12">ห้อง 12 (/12)</option>
+          </select>
+        </div>
         <p id="satRoomLockNote" class="hidden text-[11px] text-indigo-600 dark:text-indigo-400 font-medium"></p>
       </div>
 

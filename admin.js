@@ -1693,16 +1693,21 @@ function renderFilteredResponses() {
 
   document.getElementById('respTotalCount').textContent = list.length;
 
+  const validIds = new Set((dashboardCache.responses || []).map(r => Number(r.id)));
+  selectedResponseIds.forEach(id => { if (!validIds.has(id)) selectedResponseIds.delete(id); });
+
   let lastRoom = null;
   const rowsHtml = [];
   list.forEach(r => {
+    const rId = Number(r.id);
+    const isChecked = selectedResponseIds.has(rId);
     const room = r.classroom || 'ทั่วไป';
     if (room !== lastRoom) {
       lastRoom = room;
       const badgeCls = getRoomBadgeColor(room);
       rowsHtml.push(`
         <tr class="bg-slate-100/95 dark:bg-slate-800/95 border-y-2 border-indigo-200 dark:border-indigo-900">
-          <td colspan="6" class="px-3 py-1.5">
+          <td colspan="7" class="px-3 py-1.5">
             <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}">
               🏫 ชั้น/ทับ: ${escapeHtml(room)}
             </span>
@@ -1712,21 +1717,25 @@ function renderFilteredResponses() {
     }
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : '-';
     rowsHtml.push(`
-      <tr>
+      <tr class="${isChecked ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : ''}">
+        <td class="px-3 py-2 text-center">
+          <input type="checkbox" class="resp-row-check w-4 h-4 rounded accent-indigo-600 cursor-pointer" value="${rId}" ${isChecked ? 'checked' : ''} onchange="toggleSelectResponse(${rId}, this.checked)" />
+        </td>
         <td class="px-3 py-2 text-slate-500">${dt}</td>
         <td class="px-3 py-2"><span class="text-[11px] font-semibold px-2 py-0.5 rounded-full border ${getRoomBadgeColor(room)}">${escapeHtml(room)}</span></td>
         <td class="px-3 py-2">${r.no || '-'}</td>
         <td class="px-3 py-2 font-medium">${formatFullName(r)}</td>
         <td class="px-3 py-2 text-indigo-600 dark:text-indigo-400 font-medium">${r.nickname || '-'}</td>
         <td class="px-3 py-2 text-right">
-          <button onclick="openIndividualPdfModal(${Number(r.id)})" class="text-indigo-600 dark:text-indigo-400 hover:underline text-xs mr-2.5 font-medium">📄 ใบตอบ PDF</button>
-          <button onclick="deleteSingleResponse(${Number(r.id)})" class="text-rose-600 hover:underline text-xs">ลบ</button>
+          <button onclick="openIndividualPdfModal(${rId})" class="text-indigo-600 dark:text-indigo-400 hover:underline text-xs mr-2.5 font-medium">📄 ใบตอบ PDF</button>
+          <button onclick="deleteSingleResponse(${rId})" class="text-rose-600 hover:underline text-xs">ลบ</button>
         </td>
       </tr>
     `);
   });
 
   document.getElementById('responsesTableBody').innerHTML = rowsHtml.join('');
+  updateSelectedResponsesUI();
 }
 
 function renderFilteredStudents() {
@@ -4768,4 +4777,58 @@ function syncAdminTabsByMode() {
     : `ระบบจัดการครู Pro - ${modeLabel}`;
 
   if (typeof refreshOmrTab === 'function') refreshOmrTab();
+}
+
+const selectedResponseIds = new Set();
+
+function toggleSelectResponse(id, checked) {
+  const numId = Number(id);
+  if (checked) selectedResponseIds.add(numId);
+  else selectedResponseIds.delete(numId);
+  updateSelectedResponsesUI();
+}
+
+function toggleSelectAllResponses(checked) {
+  document.querySelectorAll('.resp-row-check').forEach(cb => {
+    cb.checked = checked;
+    const numId = Number(cb.value);
+    if (checked) selectedResponseIds.add(numId);
+    else selectedResponseIds.delete(numId);
+  });
+  updateSelectedResponsesUI();
+}
+
+function updateSelectedResponsesUI() {
+  const btn = document.getElementById('deleteSelectedResponsesBtn');
+  const allCb = document.getElementById('respSelectAllCheck');
+  const cnt = selectedResponseIds.size;
+  if (btn) {
+    btn.classList.toggle('hidden', cnt === 0);
+    btn.textContent = `🗑️ ลบที่เลือก (${cnt})`;
+  }
+  if (allCb) {
+    const rowCbs = Array.from(document.querySelectorAll('.resp-row-check'));
+    allCb.checked = rowCbs.length > 0 && rowCbs.every(cb => cb.checked);
+  }
+}
+
+async function deleteSelectedResponses() {
+  const ids = Array.from(selectedResponseIds);
+  if (ids.length === 0) return showToast('กรุณาเลือกรายการคำตอบที่ต้องการลบก่อน', true);
+  if (!confirm(`⚠️ ยืนยันการลบคำตอบที่เลือกจำนวน ${ids.length} รายการ ใช่หรือไม่?\n(ข้อมูลที่ลบแล้วจะไม่สามารถกู้คืนได้)`)) return;
+
+  const btn = document.getElementById('deleteSelectedResponsesBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังลบ...'; }
+
+  try {
+    const { error } = await db.from('responses').delete().in('id', ids);
+    if (error) throw error;
+    selectedResponseIds.clear();
+    showToast(`ลบคำตอบที่เลือกจำนวน ${ids.length} รายการเรียบร้อยแล้ว`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('ลบไม่สำเร็จ: ' + (err.message || err), true);
+  } finally {
+    if (btn) { btn.disabled = false; updateSelectedResponsesUI(); }
+  }
 }

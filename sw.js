@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v77-delete-all-responses';
+const CACHE_NAME = 'who-is-it-v78-select-delete-and-room-picker';
 const ASSETS = [
   './',
   './index.html',

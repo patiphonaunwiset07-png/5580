@@ -1055,8 +1055,7 @@ async function submitForm() {
   let satChosenRoom = '';
   if (sType === 'satisfaction') {
     satChosenRoom = getSatisfactionSelectedRoom();
-    const hasRoomList = Array.isArray(appData.classrooms) && appData.classrooms.length > 0;
-    if (hasRoomList && !satChosenRoom) {
+    if (!satChosenRoom) {
       const card = document.getElementById('satisfactionRoomCard');
       if (card) {
         card.classList.add('ring-2', 'ring-rose-500');
@@ -1878,14 +1877,29 @@ function applySatisfactionStep1UI() {
   }
 }
 
+function onSatGradeChange() {
+  const grade = document.getElementById('satGradeSelect')?.value || '';
+  const secSel = document.getElementById('satSectionSelect');
+  if (secSel) {
+    const noSection = grade === 'ครู/บุคลากร' || grade === 'บุคคลทั่วไป';
+    secSel.classList.toggle('hidden', noSection);
+    if (noSection) secSel.value = '';
+  }
+  onSatClassroomChange();
+}
+
 function getSatisfactionSelectedRoom() {
   const sel = document.getElementById('satClassroomSelect');
-  const txt = document.getElementById('satClassroomTextInput');
+  const picker = document.getElementById('satRoomPickerWrap');
   if (sel && !sel.classList.contains('hidden')) {
     return (sel.value || '').trim();
   }
-  if (txt && !txt.classList.contains('hidden')) {
-    return (txt.value || '').trim();
+  if (picker && !picker.classList.contains('hidden')) {
+    const g = (document.getElementById('satGradeSelect')?.value || '').trim();
+    const s = (document.getElementById('satSectionSelect')?.value || '').trim();
+    if (!g) return '';
+    if (g === 'ครู/บุคลากร' || g === 'บุคคลทั่วไป') return g;
+    return s ? `${g}/${s}` : g;
   }
   return (lockedRoomFromUrl || '').trim();
 }
@@ -1905,9 +1919,9 @@ function onSatClassroomChange() {
 function setupSatisfactionRoomUI() {
   const card = document.getElementById('satisfactionRoomCard');
   const sel = document.getElementById('satClassroomSelect');
-  const txt = document.getElementById('satClassroomTextInput');
+  const picker = document.getElementById('satRoomPickerWrap');
   const lockNote = document.getElementById('satRoomLockNote');
-  if (!card || !sel || !txt) return;
+  if (!card || !sel || !picker) return;
 
   card.classList.remove('hidden');
   const rooms = Array.isArray(appData.classrooms) ? appData.classrooms : [];
@@ -1915,7 +1929,7 @@ function setupSatisfactionRoomUI() {
   if (rooms.length > 0) {
     const prevVal = sel.value;
     sel.classList.remove('hidden');
-    txt.classList.add('hidden');
+    picker.classList.add('hidden');
     sel.innerHTML = '<option value="">-- กรุณาเลือกชั้นเรียน / ห้อง --</option>' +
       rooms.map(r => `<option value="${escapeHtmlAttr(r)}">${escapeHtml(r)}</option>`).join('');
 
@@ -1935,20 +1949,20 @@ function setupSatisfactionRoomUI() {
       if (prevVal && rooms.includes(prevVal)) sel.value = prevVal;
       lockNote?.classList.add('hidden');
     }
+  } else if (lockedRoomFromUrl) {
+    sel.classList.remove('hidden');
+    picker.classList.add('hidden');
+    sel.innerHTML = `<option value="${escapeHtmlAttr(lockedRoomFromUrl)}">${escapeHtml(lockedRoomFromUrl)}</option>`;
+    sel.value = lockedRoomFromUrl;
+    sel.disabled = true;
+    if (lockNote) {
+      lockNote.textContent = `🔒 ล็อกห้อง ${lockedRoomFromUrl} อัตโนมัติจาก QR Code`;
+      lockNote.classList.remove('hidden');
+    }
   } else {
     sel.classList.add('hidden');
-    txt.classList.remove('hidden');
-    if (lockedRoomFromUrl) {
-      txt.value = lockedRoomFromUrl;
-      txt.readOnly = true;
-      if (lockNote) {
-        lockNote.textContent = `🔒 ล็อกห้อง ${lockedRoomFromUrl} อัตโนมัติจาก QR Code`;
-        lockNote.classList.remove('hidden');
-      }
-    } else {
-      txt.readOnly = false;
-      lockNote?.classList.add('hidden');
-    }
+    picker.classList.remove('hidden');
+    lockNote?.classList.add('hidden');
   }
   onSatClassroomChange();
 }
