@@ -203,13 +203,91 @@
 
       <!-- TAB 2: เกียรติบัตรดีเด่นอัตโนมัติ -->
       <div id="tab_certs" class="hidden space-y-4">
+        <!-- ปรับแต่งเกียรติบัตร: โลโก้โรงเรียน + ลายเซ็น PNG -->
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="font-bold text-sm">🎨 ปรับแต่งเกียรติบัตร (โลโก้โรงเรียน &amp; ลายเซ็น PNG)</h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400">อัปโหลดโลโก้โรงเรียนและลายเซ็นพื้นหลังโปร่งใส (.png) ระบบจะจำค่าไว้และวางบนเกียรติบัตรทุกใบอัตโนมัติก่อนสั่งพิมพ์</p>
+            </div>
+            <button type="button" onclick="resetCertBuilderAll()" class="text-xs text-rose-600 dark:text-rose-400 hover:underline font-medium">
+              ♻️ รีเซ็ตค่าเริ่มต้น
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">ชื่อโรงเรียน / หน่วยงาน (ไม่ใส่ก็ได้)</label>
+              <input id="certSchoolNameInput" type="text" oninput="saveCertBuilderText()" placeholder="เช่น โรงเรียนพนมดงรักวิทยา"
+                class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">ชื่อผู้ลงนามในเกียรติบัตร</label>
+              <input id="certSignerInput" type="text" value="ครูประจำชั้น / ผู้จัดกิจกรรม" oninput="saveCertBuilderText()" placeholder="ชื่อผู้ลงนามในเกียรติบัตร"
+                class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">ตำแหน่งผู้ลงนาม (บรรทัดล่าง)</label>
+              <input id="certSignerTitleInput" type="text" value="" oninput="saveCertBuilderText()" placeholder="เช่น ครูประจำชั้น ม.1/1"
+                class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <!-- อัปโหลดโลโก้โรงเรียน -->
+            <div class="border dark:border-slate-700 rounded-xl p-3.5 bg-slate-50/70 dark:bg-slate-800/50 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold">🏫 โลโก้โรงเรียน / ตราสัญลักษณ์</span>
+                <button type="button" id="clearCertLogoBtn" onclick="clearCertImage('logo')" class="hidden text-[11px] text-rose-600 hover:underline">ลบโลโก้</button>
+              </div>
+              <div class="flex items-center gap-3">
+                <div id="certLogoPreviewBox" class="w-16 h-16 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 overflow-hidden text-xs text-slate-400">
+                  <span id="certLogoPlaceholder">🏅</span>
+                  <img id="certLogoThumb" src="" alt="Logo Preview" class="hidden w-full h-full object-contain p-1" />
+                </div>
+                <div class="flex-1 min-w-0 space-y-2">
+                  <input id="certLogoFileInput" type="file" accept="image/png,image/webp,image/jpeg,image/svg+xml" onchange="handleCertImageUpload('logo', event)"
+                    class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
+                  <div class="flex items-center gap-2 text-[11px] text-slate-500">
+                    <span>ขนาด:</span>
+                    <input id="certLogoSizeRange" type="range" min="48" max="128" value="76" oninput="saveCertBuilderText()" class="flex-1 accent-indigo-600" />
+                    <span id="certLogoSizeVal" class="w-9 text-right font-mono">76px</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- อัปโหลดลายเซ็น PNG -->
+            <div class="border dark:border-slate-700 rounded-xl p-3.5 bg-slate-50/70 dark:bg-slate-800/50 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold">✍️ ลายเซ็นผู้ลงนาม (แนะนำ PNG โปร่งใส)</span>
+                <button type="button" id="clearCertSigBtn" onclick="clearCertImage('signature')" class="hidden text-[11px] text-rose-600 hover:underline">ลบลายเซ็น</button>
+              </div>
+              <div class="flex items-center gap-3">
+                <div id="certSigPreviewBox" class="w-24 h-16 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 overflow-hidden text-[11px] text-slate-400">
+                  <span id="certSigPlaceholder">ยังไม่มี</span>
+                  <img id="certSigThumb" src="" alt="Signature Preview" class="hidden w-full h-full object-contain p-1" />
+                </div>
+                <div class="flex-1 min-w-0 space-y-2">
+                  <input id="certSigFileInput" type="file" accept="image/png,image/webp,image/*" onchange="handleCertImageUpload('signature', event)"
+                    class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-amber-600 file:text-white hover:file:bg-amber-700 cursor-pointer" />
+                  <div class="flex items-center gap-2 text-[11px] text-slate-500">
+                    <span>ขนาด:</span>
+                    <input id="certSigSizeRange" type="range" min="36" max="110" value="60" oninput="saveCertBuilderText()" class="flex-1 accent-amber-600" />
+                    <span id="certSigSizeVal" class="w-9 text-right font-mono">60px</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 class="font-bold text-sm">🏆 ออกเกียรติบัตรผู้ได้รับคะแนนโหวตสูงสุดแต่ละด้าน</h4>
               <p class="text-xs text-slate-500 dark:text-slate-400">ระบบดึงชื่อ-นามสกุลจริงของผู้ที่ได้อันดับ 1 ในแต่ละข้อมาสร้างเกียรติบัตรให้อัตโนมัติ</p>
             </div>
-            <input id="certSignerInput" type="text" value="ครูประจำชั้น / ผู้จัดกิจกรรม" placeholder="ชื่อผู้ลงนามในเกียรติบัตร" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
           </div>
           <div id="certificatesList" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
         </div>
@@ -250,9 +328,10 @@
         <!-- เพิ่มนักเรียนรายคน -->
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <h4 class="font-bold text-sm">➕ เพิ่มรายชื่อนักเรียนรายคน</h4>
-          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-7 gap-2">
             <input id="addStClass" type="text" value="ม.1/1" placeholder="ชั้น/ทับ เช่น ม.1/1" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStNo" type="text" placeholder="เลขที่ (ว่าง=ออโต้)" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <input id="addStCode" type="text" placeholder="รหัสนักเรียน" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <select id="addStPrefix" class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-2 text-xs bg-white dark:bg-slate-800">
               <option value="">-- คำนำหน้า --</option>
               <option value="ด.ช.">ด.ช.</option>
@@ -265,9 +344,24 @@
             <input id="addStNick" type="text" placeholder="ชื่อเล่น" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="addStPin" type="text" placeholder="PIN (เช่น 1234)" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
           </div>
-          <button onclick="addSingleStudent()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
-            + เพิ่มนักเรียน
-          </button>
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-full border border-dashed border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden shrink-0">
+                <span id="addStAvatarPh" class="text-base">👤</span>
+                <img id="addStAvatarPreview" src="" alt="Avatar" class="hidden w-full h-full object-cover" />
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label for="addStAvatarInput" class="cursor-pointer text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition">
+                  📷 เลือกรูปโปรไฟล์ (ไม่ใส่ก็ได้)
+                </label>
+                <input id="addStAvatarInput" type="file" accept="image/*" onchange="handleAddStudentAvatarSelect(event)" class="hidden" />
+                <button type="button" id="clearAddStAvatarBtn" onclick="clearAddStudentAvatar()" class="hidden text-[11px] text-rose-600 hover:underline">ลบรูป</button>
+              </div>
+            </div>
+            <button onclick="addSingleStudent()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
+              + เพิ่มนักเรียน
+            </button>
+          </div>
         </div>
 
         <!-- นำเข้าจากไฟล์ -->
@@ -281,7 +375,7 @@
               <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 hover:underline font-medium">ไฟล์ตัวอย่าง</button>
             </div>
           </div>
-          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ชั้น/ทับ | เลขที่ | คำนำหน้า | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (หากไม่มีคอลัมน์คำนำหน้า ระบบจะช่วยแยกจากชื่อให้อัตโนมัติ)</p>
+          <p class="text-xs text-slate-500 dark:text-slate-400">เรียงคอลัมน์ในไฟล์เป็น: <b>ชั้น/ทับ | เลขที่ | รหัสนักเรียน | คำนำหน้า | ชื่อ-นามสกุล | ชื่อเล่น | รหัส PIN</b> (รองรับไฟล์แบบเดิมที่ไม่มีคอลัมน์รหัสนักเรียนหรือคำนำหน้าอัตโนมัติ)</p>
 
           <input id="studentFileInput" type="file" accept=".xlsx,.xls,.csv" onchange="handleFileSelect(event)"
             class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-600 file:text-white hover:file:bg-indigo-700 cursor-pointer" />
@@ -300,6 +394,7 @@
                   <tr>
                     <th class="px-3 py-1.5">ชั้น/ทับ</th>
                     <th class="px-3 py-1.5">เลขที่</th>
+                    <th class="px-3 py-1.5">รหัสนักเรียน</th>
                     <th class="px-3 py-1.5">คำนำหน้า</th>
                     <th class="px-3 py-1.5">ชื่อ-นามสกุล</th>
                     <th class="px-3 py-1.5">ชื่อเล่น</th>
@@ -320,7 +415,7 @@
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h4 class="font-bold text-sm">📋 รายชื่อนักเรียนในระบบ (<span id="studentTotalCount">0</span> คน)</h4>
-            <input id="studentSearchInput" type="text" oninput="renderFilteredStudents()" placeholder="🔍 ค้นหาชื่อ/เลขที่/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
+            <input id="studentSearchInput" type="text" oninput="renderFilteredStudents()" placeholder="🔍 ค้นหาชื่อ/รหัสนักเรียน/เลขที่/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
           </div>
 
           <!-- แถบปุ่มตัวกรองแยกตามชั้น/ทับ + จำนวนนักเรียนต่อห้อง -->
@@ -369,8 +464,10 @@
                   <th class="px-2.5 py-2 w-8 text-center">
                     <input id="selectAllStudentsChk" type="checkbox" onchange="toggleSelectAllStudents(this.checked)" class="w-4 h-4 accent-indigo-600 cursor-pointer" title="เลือกทั้งหมดในตาราง" />
                   </th>
+                  <th class="px-2.5 py-2 text-center">รูป</th>
                   <th class="px-3 py-2">ชั้น/ทับ</th>
                   <th class="px-3 py-2">เลขที่</th>
+                  <th class="px-3 py-2">รหัสนักเรียน</th>
                   <th class="px-3 py-2">คำนำหน้า</th>
                   <th class="px-3 py-2">ชื่อ-นามสกุล</th>
                   <th class="px-3 py-2">ชื่อเล่น</th>
@@ -739,16 +836,22 @@
         </div>
       </div>
 
-      <div id="certPrintArea" class="border-8 border-double border-amber-500 bg-gradient-to-br from-amber-50 via-white to-indigo-50 p-8 sm:p-12 text-center rounded-xl space-y-4">
-        <div class="text-4xl">🏅</div>
+      <div id="certPrintArea" class="border-8 border-double border-amber-500 bg-gradient-to-br from-amber-50 via-white to-indigo-50 p-8 sm:p-12 text-center rounded-xl space-y-3.5">
+        <div class="flex flex-col items-center justify-center gap-1.5">
+          <div id="certDefaultMedal" class="text-4xl">🏅</div>
+          <img id="certLogoImg" src="" alt="โลโก้โรงเรียน" class="hidden mx-auto object-contain" style="height:76px; max-width:220px;" />
+          <div id="certSchoolNameText" class="hidden text-sm sm:text-base font-bold text-slate-800 tracking-wide"></div>
+        </div>
         <div class="text-xs tracking-widest text-amber-700 font-semibold uppercase">เกียรติบัตรฉบับนี้ให้ไว้เพื่อแสดงว่า</div>
         <h2 id="certStudentName" class="text-2xl sm:text-3xl font-bold text-indigo-900 py-1">-</h2>
         <p class="text-sm text-slate-700">ได้รับคัดเลือกจากการประเมินเพื่อนร่วมชั้นเรียน ในหัวข้อ</p>
         <div id="certAwardTitle" class="text-lg sm:text-xl font-bold text-amber-700 bg-amber-100/70 inline-block px-6 py-2 rounded-full border border-amber-300">-</div>
-        <p id="certMetaText" class="text-xs text-slate-500 pt-2">-</p>
-        <div class="pt-8">
-          <div class="w-48 border-b border-slate-400 mx-auto mb-1"></div>
+        <p id="certMetaText" class="text-xs text-slate-500 pt-1">-</p>
+        <div class="pt-5 flex flex-col items-center">
+          <img id="certSigImg" src="" alt="ลายเซ็นผู้ลงนาม" class="hidden mx-auto object-contain -mb-2 relative z-10" style="height:60px; max-width:240px;" />
+          <div class="w-52 border-b border-slate-400 mx-auto mb-1.5"></div>
           <div id="certSignerText" class="text-xs font-semibold text-slate-700">ครูประจำชั้น</div>
+          <div id="certSignerTitleText" class="hidden text-[11px] text-slate-500 mt-0.5"></div>
         </div>
       </div>
     </div>
@@ -849,6 +952,7 @@
     </div>
   </div>
 
+  <input id="adminRowAvatarFileInput" type="file" accept="image/*" onchange="handleAdminRowAvatarUpload(event)" class="hidden" />
   <div id="topLevelSheetPrintRoot" class="hidden"></div>
 
   <script src="config.js"></script>

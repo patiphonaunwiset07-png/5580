@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v46-mobile-notifications';
+const CACHE_NAME = 'who-is-it-v48-student-avatars';
 const ASSETS = [
   './',
   './index.html',

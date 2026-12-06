@@ -984,6 +984,7 @@ function closeRadarModal() {
 
 // ================= เกียรติบัตรดีเด่น =================
 function renderCertificatesTab(topByQuestion) {
+  initCertBuilderUI();
   const container = document.getElementById('certificatesList');
   container.innerHTML = topByQuestion.map((item, idx) => {
     const hasWinner = item.score > 0 && item.winnerObjs.length > 0;
@@ -1007,18 +1008,231 @@ function renderCertificatesTab(topByQuestion) {
   }).join('');
 }
 
+const CERT_BUILDER_STORAGE_KEY = 'who_is_it_cert_builder_v1';
+
+function getCertBuilderConfig() {
+  const fallback = {
+    schoolName: '',
+    signerName: 'ครูประจำชั้น / ผู้จัดกิจกรรม',
+    signerTitle: '',
+    logoDataUrl: '',
+    sigDataUrl: '',
+    logoSize: 76,
+    sigSize: 60
+  };
+  try {
+    const raw = localStorage.getItem(CERT_BUILDER_STORAGE_KEY);
+    if (!raw) return fallback;
+    return { ...fallback, ...JSON.parse(raw) };
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function setCertBuilderConfig(cfg) {
+  try {
+    localStorage.setItem(CERT_BUILDER_STORAGE_KEY, JSON.stringify(cfg));
+  } catch (err) {
+    showToast('บันทึกข้อมูลรูปเกียรติบัตรไม่สำเร็จ (ไฟล์อาจใหญ่เกินไป): ' + err.message, true);
+  }
+}
+
+function initCertBuilderUI() {
+  const cfg = getCertBuilderConfig();
+  const schoolEl = document.getElementById('certSchoolNameInput');
+  const signerEl = document.getElementById('certSignerInput');
+  const titleEl = document.getElementById('certSignerTitleInput');
+  const logoRange = document.getElementById('certLogoSizeRange');
+  const sigRange = document.getElementById('certSigSizeRange');
+
+  if (schoolEl) schoolEl.value = cfg.schoolName || '';
+  if (signerEl) signerEl.value = cfg.signerName || 'ครูประจำชั้น / ผู้จัดกิจกรรม';
+  if (titleEl) titleEl.value = cfg.signerTitle || '';
+  if (logoRange) logoRange.value = String(cfg.logoSize || 76);
+  if (sigRange) sigRange.value = String(cfg.sigSize || 60);
+
+  refreshCertBuilderPreviews(cfg);
+}
+
+function refreshCertBuilderPreviews(cfg = getCertBuilderConfig()) {
+  const logoThumb = document.getElementById('certLogoThumb');
+  const logoPh = document.getElementById('certLogoPlaceholder');
+  const clearLogoBtn = document.getElementById('clearCertLogoBtn');
+  const logoSizeVal = document.getElementById('certLogoSizeVal');
+
+  if (logoSizeVal) logoSizeVal.textContent = `${cfg.logoSize || 76}px`;
+  if (cfg.logoDataUrl) {
+    if (logoThumb) { logoThumb.src = cfg.logoDataUrl; logoThumb.classList.remove('hidden'); }
+    if (logoPh) logoPh.classList.add('hidden');
+    if (clearLogoBtn) clearLogoBtn.classList.remove('hidden');
+  } else {
+    if (logoThumb) { logoThumb.src = ''; logoThumb.classList.add('hidden'); }
+    if (logoPh) logoPh.classList.remove('hidden');
+    if (clearLogoBtn) clearLogoBtn.classList.add('hidden');
+  }
+
+  const sigThumb = document.getElementById('certSigThumb');
+  const sigPh = document.getElementById('certSigPlaceholder');
+  const clearSigBtn = document.getElementById('clearCertSigBtn');
+  const sigSizeVal = document.getElementById('certSigSizeVal');
+
+  if (sigSizeVal) sigSizeVal.textContent = `${cfg.sigSize || 60}px`;
+  if (cfg.sigDataUrl) {
+    if (sigThumb) { sigThumb.src = cfg.sigDataUrl; sigThumb.classList.remove('hidden'); }
+    if (sigPh) sigPh.classList.add('hidden');
+    if (clearSigBtn) clearSigBtn.classList.remove('hidden');
+  } else {
+    if (sigThumb) { sigThumb.src = ''; sigThumb.classList.add('hidden'); }
+    if (sigPh) sigPh.classList.remove('hidden');
+    if (clearSigBtn) clearSigBtn.classList.add('hidden');
+  }
+}
+
+function saveCertBuilderText() {
+  const cfg = getCertBuilderConfig();
+  cfg.schoolName = (document.getElementById('certSchoolNameInput')?.value || '').trim();
+  cfg.signerName = (document.getElementById('certSignerInput')?.value || '').trim() || 'ครูประจำชั้น';
+  cfg.signerTitle = (document.getElementById('certSignerTitleInput')?.value || '').trim();
+  cfg.logoSize = Math.max(48, Math.min(128, Number(document.getElementById('certLogoSizeRange')?.value) || 76));
+  cfg.sigSize = Math.max(36, Math.min(110, Number(document.getElementById('certSigSizeRange')?.value) || 60));
+  setCertBuilderConfig(cfg);
+  refreshCertBuilderPreviews(cfg);
+}
+
+function handleCertImageUpload(type, event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    return showToast('กรุณาเลือกไฟล์รูปภาพ (PNG, JPG หรือ WEBP)', true);
+  }
+
+  const reader = new FileReader();
+  reader.onload = function (evt) {
+    const rawDataUrl = String(evt.target.result || '');
+    const img = new Image();
+    img.onload = function () {
+      try {
+        const maxDim = 600;
+        let w = img.naturalWidth || img.width || 300;
+        let h = img.naturalHeight || img.height || 300;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.max(1, Math.round(w * ratio));
+          h = Math.max(1, Math.round(h * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        // บันทึกเป็น PNG เพื่อรักษาพื้นหลังโปร่งใสของโลโก้และลายเซ็น
+        const optimizedDataUrl = canvas.toDataURL('image/png');
+        const cfg = getCertBuilderConfig();
+        if (type === 'logo') cfg.logoDataUrl = optimizedDataUrl;
+        else cfg.sigDataUrl = optimizedDataUrl;
+        setCertBuilderConfig(cfg);
+        refreshCertBuilderPreviews(cfg);
+        showToast(type === 'logo' ? 'อัปโหลดโลโก้โรงเรียนเรียบร้อยแล้ว' : 'อัปโหลดรูปลายเซ็น PNG เรียบร้อยแล้ว');
+      } catch (err) {
+        showToast('ประมวลผลรูปภาพไม่สำเร็จ: ' + err.message, true);
+      }
+    };
+    img.onerror = function () {
+      showToast('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้', true);
+    };
+    img.src = rawDataUrl;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearCertImage(type) {
+  const cfg = getCertBuilderConfig();
+  if (type === 'logo') {
+    cfg.logoDataUrl = '';
+    const inp = document.getElementById('certLogoFileInput');
+    if (inp) inp.value = '';
+  } else {
+    cfg.sigDataUrl = '';
+    const inp = document.getElementById('certSigFileInput');
+    if (inp) inp.value = '';
+  }
+  setCertBuilderConfig(cfg);
+  refreshCertBuilderPreviews(cfg);
+  showToast(type === 'logo' ? 'ลบโลโก้โรงเรียนแล้ว' : 'ลบลายเซ็นแล้ว');
+}
+
+function resetCertBuilderAll() {
+  if (!confirm('รีเซ็ตโลโก้ ลายเซ็น และข้อความบนเกียรติบัตรกลับเป็นค่าเริ่มต้น?')) return;
+  localStorage.removeItem(CERT_BUILDER_STORAGE_KEY);
+  const logoInp = document.getElementById('certLogoFileInput');
+  const sigInp = document.getElementById('certSigFileInput');
+  if (logoInp) logoInp.value = '';
+  if (sigInp) sigInp.value = '';
+  initCertBuilderUI();
+  showToast('รีเซ็ตการตั้งค่าเกียรติบัตรเรียบร้อยแล้ว');
+}
+
 function openCertModal(qIdx) {
   const item = dashboardCache.topByQuestion[qIdx];
   if (!item || item.winnerObjs.length === 0) return;
 
+  const cfg = getCertBuilderConfig();
   const fullNames = item.winnerObjs.map(w => w.student ? formatFullName(w.student) : w.nickname).join(' และ ');
-  const signer = document.getElementById('certSignerInput').value.trim() || 'ครูประจำชั้น';
+  const signer = (document.getElementById('certSignerInput')?.value || cfg.signerName || 'ครูประจำชั้น').trim();
+  const signerTitle = (document.getElementById('certSignerTitleInput')?.value || cfg.signerTitle || '').trim();
+  const schoolName = (document.getElementById('certSchoolNameInput')?.value || cfg.schoolName || '').trim();
   const todayStr = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
+
+  const defaultMedal = document.getElementById('certDefaultMedal');
+  const logoImg = document.getElementById('certLogoImg');
+  if (cfg.logoDataUrl && logoImg) {
+    logoImg.src = cfg.logoDataUrl;
+    logoImg.style.height = `${cfg.logoSize || 76}px`;
+    logoImg.classList.remove('hidden');
+    if (defaultMedal) defaultMedal.classList.add('hidden');
+  } else {
+    if (logoImg) { logoImg.src = ''; logoImg.classList.add('hidden'); }
+    if (defaultMedal) defaultMedal.classList.remove('hidden');
+  }
+
+  const schoolEl = document.getElementById('certSchoolNameText');
+  if (schoolEl) {
+    if (schoolName) {
+      schoolEl.textContent = schoolName;
+      schoolEl.classList.remove('hidden');
+    } else {
+      schoolEl.textContent = '';
+      schoolEl.classList.add('hidden');
+    }
+  }
+
+  const sigImg = document.getElementById('certSigImg');
+  if (cfg.sigDataUrl && sigImg) {
+    sigImg.src = cfg.sigDataUrl;
+    sigImg.style.height = `${cfg.sigSize || 60}px`;
+    sigImg.classList.remove('hidden');
+  } else if (sigImg) {
+    sigImg.src = '';
+    sigImg.classList.add('hidden');
+  }
 
   document.getElementById('certStudentName').textContent = fullNames;
   document.getElementById('certAwardTitle').textContent = item.badgeTitle;
   document.getElementById('certMetaText').textContent = `จากผลการประเมิน "${item.question}" (ได้รับ ${item.score} คะแนนโหวต) • ให้ไว้ ณ วันที่ ${todayStr}`;
   document.getElementById('certSignerText').textContent = `(${signer})`;
+
+  const signerTitleEl = document.getElementById('certSignerTitleText');
+  if (signerTitleEl) {
+    if (signerTitle) {
+      signerTitleEl.textContent = signerTitle;
+      signerTitleEl.classList.remove('hidden');
+    } else {
+      signerTitleEl.textContent = '';
+      signerTitleEl.classList.add('hidden');
+    }
+  }
+
   document.getElementById('certModal').classList.remove('hidden');
 }
 
@@ -1086,7 +1300,7 @@ function renderFilteredStudents() {
   const kw = (document.getElementById('studentSearchInput')?.value || '').trim().toLowerCase();
   const list = kw
     ? dashboardCache.students.filter(s =>
-        `${s.classroom || ''} ${s.no || ''} ${s.prefix || ''} ${s.full_name || ''} ${s.nickname || ''}`.toLowerCase().includes(kw)
+        `${s.classroom || ''} ${s.no || ''} ${s.student_code || ''} ${s.prefix || ''} ${s.full_name || ''} ${s.nickname || ''}`.toLowerCase().includes(kw)
       )
     : dashboardCache.students;
   renderStudentsManageTable(list);
@@ -1304,7 +1518,7 @@ function renderStudentsManageTable(students) {
             <input type="checkbox" class="room-select-chk w-4 h-4 accent-indigo-600 cursor-pointer" data-room="${escapeHtml(room)}"
               onchange="toggleSelectRoomStudents('${escapeJs(room)}', this.checked)" title="เลือกนักเรียนทั้งหมดในชั้น ${escapeHtml(room)}" />
           </td>
-          <td colspan="7" class="px-3 py-2">
+          <td colspan="9" class="px-3 py-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}">
@@ -1336,6 +1550,19 @@ function renderStudentsManageTable(students) {
           <input type="checkbox" class="student-row-chk w-4 h-4 accent-indigo-600 cursor-pointer" value="${s.id}" ${isChecked ? 'checked' : ''}
             onchange="toggleStudentSelection(${s.id}, this.checked)" />
         </td>
+        <td class="px-2.5 py-2">
+          <div class="flex items-center justify-center gap-1">
+            <button type="button" onclick="triggerAdminStudentAvatarUpload(${s.id})" title="คลิกเพื่ออัปโหลด/เปลี่ยนรูปโปรไฟล์"
+              class="relative w-9 h-9 rounded-full border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 overflow-hidden flex items-center justify-center hover:ring-2 hover:ring-indigo-500 transition shrink-0">
+              ${s.avatar_url
+                ? `<img src="${escapeHtml(s.avatar_url)}" alt="${escapeHtml(s.full_name || '')}" class="w-full h-full object-cover" />`
+                : `<span class="text-xs font-bold text-slate-500 dark:text-slate-400">${escapeHtml((s.nickname || s.full_name || '?').trim().charAt(0))}</span>`}
+            </button>
+            ${s.avatar_url
+              ? `<button type="button" onclick="removeAdminStudentAvatar(${s.id})" title="ลบรูปโปรไฟล์" class="text-[11px] text-rose-500 hover:text-rose-700 px-0.5 leading-none">&times;</button>`
+              : ''}
+          </div>
+        </td>
         <td class="px-3 py-2">
           <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateStudentField(${s.id}, 'classroom', this.value)"
             placeholder="ชั้น/ทับ" class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
@@ -1343,6 +1570,10 @@ function renderStudentsManageTable(students) {
         <td class="px-3 py-2">
           <input type="text" value="${escapeHtml(s.no || '')}" onchange="updateStudentField(${s.id}, 'no', this.value)"
             placeholder="เลขที่" class="w-14 text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+        </td>
+        <td class="px-3 py-2">
+          <input type="text" value="${escapeHtml(s.student_code || '')}" onchange="updateStudentField(${s.id}, 'student_code', this.value)"
+            placeholder="รหัสนักเรียน" class="w-24 font-mono rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
         </td>
         <td class="px-3 py-2">
           <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateStudentField(${s.id}, 'prefix', this.value)"
@@ -1797,6 +2028,7 @@ async function addSingleStudent() {
     const maxNo = sameRoom.reduce((m, s) => Math.max(m, parseInt(s.no, 10) || 0), 0);
     no = String(maxNo + 1);
   }
+  const student_code = (document.getElementById('addStCode')?.value || '').trim();
   let prefix = document.getElementById('addStPrefix').value.trim();
   let rawName = document.getElementById('addStName').value.trim();
   const nickname = document.getElementById('addStNick').value.trim();
@@ -1807,11 +2039,16 @@ async function addSingleStudent() {
   if (!prefix && split.prefix) prefix = split.prefix;
   const full_name = split.full_name;
 
-  const { error } = await db.from('students').insert([{ session_id: activeAdminSessionId, classroom, no, prefix, full_name, nickname, pin }]);
+  const rowPayload = { session_id: activeAdminSessionId, classroom, no, prefix, full_name, nickname, pin };
+  if (student_code) rowPayload.student_code = student_code;
+  if (pendingAddStudentAvatarUrl) rowPayload.avatar_url = pendingAddStudentAvatarUrl;
+  const { error } = await db.from('students').insert([rowPayload]);
   if (error) return showToast('เพิ่มไม่สำเร็จ: ' + error.message, true);
 
   document.getElementById('addStNo').value = '';
+  if (document.getElementById('addStCode')) document.getElementById('addStCode').value = '';
   document.getElementById('addStPrefix').value = '';
+  clearAddStudentAvatar();
   document.getElementById('addStName').value = '';
   document.getElementById('addStNick').value = '';
   document.getElementById('addStPin').value = '';
@@ -1849,8 +2086,8 @@ async function deleteStudent(id) {
 
 function exportStudentsPinSheet() {
   if (!dashboardCache) return;
-  const headers = ['ชั้น/ทับ', 'เลขที่', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'รหัส PIN เข้าทำแบบสอบถาม'];
-  const rows = dashboardCache.students.map(s => [s.classroom, s.no, s.prefix || '', s.full_name, s.nickname, s.pin]);
+  const headers = ['ชั้น/ทับ', 'เลขที่', 'รหัสนักเรียน', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'รหัส PIN เข้าทำแบบสอบถาม'];
+  const rows = dashboardCache.students.map(s => [s.classroom, s.no, s.student_code || '', s.prefix || '', s.full_name, s.nickname, s.pin]);
   const ws = XLSX.utils.aoa_to_sheet([headers].concat(rows));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'รายชื่อและรหัสPIN');
@@ -1934,25 +2171,54 @@ function renderChart(topData) {
 }
 
 // ================= Export Excel & CSV =================
+function findMatchedStudentForExport(classroom, fullName, nickname) {
+  const list = dashboardCache?.allStudents || dashboardCache?.students || [];
+  const cRoom = String(classroom || '').trim();
+  const cName = String(fullName || '').trim();
+  const cNick = String(nickname || '').trim();
+  if (cName) {
+    const exact = list.find(s => String(s.classroom || '').trim() === cRoom && String(s.full_name || '').trim() === cName);
+    if (exact) return exact;
+    const byName = list.find(s => String(s.full_name || '').trim() === cName);
+    if (byName) return byName;
+  }
+  if (cNick) {
+    const byNick = list.find(s => String(s.nickname || '').trim() === cNick || formatFullName(s) === cNick);
+    if (byNick) return byNick;
+  }
+  return null;
+}
+
 function exportFullExcel() {
   if (!dashboardCache) return;
   const wb = XLSX.utils.book_new();
   const qList = dashboardCache.activeQuestions;
 
-  const sumHeaders = ['อันดับ', 'ชื่อเล่น'].concat(qList.map((_, i) => 'ข้อ ' + (i + 1))).concat(['รวมโหวตทั้งหมด']);
-  const sumRows = dashboardCache.leaderboard.map((r, i) => [i + 1, r.nickname].concat(r.scores).concat([r.total]));
+  const sumHeaders = ['อันดับ', 'รหัสนักเรียน', 'ชั้น/ทับ', 'เลขที่', 'ชื่อ-นามสกุล', 'ชื่อเล่น'].concat(qList.map((_, i) => 'ข้อ ' + (i + 1))).concat(['รวมโหวตทั้งหมด']);
+  const sumRows = dashboardCache.leaderboard.map((r, i) => {
+    const st = r.student || findMatchedStudentForExport('', '', r.nickname);
+    return [
+      i + 1,
+      st?.student_code || '',
+      st?.classroom || '',
+      st?.no || '',
+      st ? formatFullName(st) : '',
+      r.nickname
+    ].concat(r.scores).concat([r.total]);
+  });
   const wsSummary = XLSX.utils.aoa_to_sheet([sumHeaders].concat(sumRows));
   XLSX.utils.book_append_sheet(wb, wsSummary, 'สรุปผลคะแนน');
 
-  const rawHeaders = ['เวลาส่ง', 'ชั้น/ทับ', 'เลขที่', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
+  const rawHeaders = ['เวลาส่ง', 'ชั้น/ทับ', 'เลขที่', 'รหัสนักเรียน', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
   const rawRows = dashboardCache.responses.map(r => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH') : '';
+    const st = findMatchedStudentForExport(r.classroom, r.full_name, r.nickname);
     const ansCols = qList.map((_, idx) => {
       const a = Array.isArray(r.answers) ? r.answers[idx] : '';
       if (Array.isArray(a)) return a.join(', ');
       return typeof a === 'string' ? a : '';
     });
-    return [dt, r.classroom || '', r.no || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
+    return [dt, r.classroom || '', r.no || '', st?.student_code || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
   });
   const wsRaw = XLSX.utils.aoa_to_sheet([rawHeaders].concat(rawRows));
   XLSX.utils.book_append_sheet(wb, wsRaw, 'คำตอบรายบุคคล');
@@ -1964,15 +2230,16 @@ function exportFullExcel() {
 function exportRawCSV() {
   if (!dashboardCache) return;
   const qList = dashboardCache.activeQuestions;
-  const headers = ['เวลาส่ง', 'ชั้น/ทับ', 'เลขที่', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
+  const headers = ['เวลาส่ง', 'ชั้น/ทับ', 'เลขที่', 'รหัสนักเรียน', 'คำนำหน้า', 'ชื่อ-นามสกุล', 'ชื่อเล่นผู้ตอบ'].concat(qList.map(q => q.title));
   const rows = dashboardCache.responses.map(r => {
     const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH') : '';
+    const st = findMatchedStudentForExport(r.classroom, r.full_name, r.nickname);
     const ansCols = qList.map((_, idx) => {
       const a = Array.isArray(r.answers) ? r.answers[idx] : '';
       if (Array.isArray(a)) return a.join(', ');
       return typeof a === 'string' ? a : '';
     });
-    return [dt, r.classroom || '', r.no || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
+    return [dt, r.classroom || '', r.no || '', st?.student_code || '', r.prefix || '', r.full_name, r.nickname].concat(ansCols);
   });
 
   const csvLines = [headers].concat(rows).map(row =>
@@ -2051,18 +2318,53 @@ function handleFileSelect(e) {
       const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
       let startIdx = 0;
-      if (rows.length > 0 && (rows[0].join(' ').includes('ชื่อ') || rows[0].join(' ').includes('เลขที่'))) {
+      const headerRow = rows.length > 0 ? rows[0].map(c => String(c || '').trim()) : [];
+      const headerText = headerRow.join(' ');
+      if (rows.length > 0 && (headerText.includes('ชื่อ') || headerText.includes('เลขที่') || headerText.includes('รหัสนักเรียน') || headerText.toLowerCase().includes('student'))) {
         startIdx = 1;
       }
 
-      const headerText = rows.length > 0 ? rows[0].join(' ') : '';
+      const findColIdx = (patterns) => headerRow.findIndex(h => patterns.some(p => p.test(h)));
+      const idxClass = startIdx ? findColIdx([/ชั้น|ห้อง|ทับ|class/i]) : -1;
+      const idxNo = startIdx ? findColIdx([/เลขที่|^no$/i]) : -1;
+      const idxCode = startIdx ? findColIdx([/รหัสนักเรียน|รหัสประจำตัว|เลขประจำตัว|student[_\s-]?id|student[_\s-]?code/i]) : -1;
+      const idxPrefix = startIdx ? findColIdx([/คำนำหน้า|prefix/i]) : -1;
+      const idxName = startIdx ? findColIdx([/ชื่อ-?นามสกุล|ชื่อจริง|full[_\s-]?name/i]) : -1;
+      const idxNick = startIdx ? findColIdx([/ชื่อเล่น|nickname/i]) : -1;
+      const idxPin = startIdx ? findColIdx([/pin|รหัสผ่าน|รหัสเข้า/i]) : -1;
+      const useHeaderMapping = startIdx === 1 && idxName !== -1;
+
       const hasPrefixCol = headerText.includes('คำนำหน้า');
+      const hasCodeCol = /รหัสนักเรียน|รหัสประจำตัว|เลขประจำตัว|student[_\s-]?(id|code)/i.test(headerText);
       parsedImportStudents = [];
       for (let i = startIdx; i < rows.length; i++) {
         const r = rows[i];
         if (!r || r.length === 0) continue;
-        let classroom = 'ม.1/1', no = '', prefix = '', rawName = '', nickname = '', pin = '';
-        if (hasPrefixCol || r.length >= 6) {
+        let classroom = 'ม.1/1', no = '', student_code = '', prefix = '', rawName = '', nickname = '', pin = '';
+        if (useHeaderMapping) {
+          classroom = idxClass !== -1 ? String(r[idxClass] || 'ม.1/1').trim() : 'ม.1/1';
+          no = idxNo !== -1 ? String(r[idxNo] || '').trim() : '';
+          student_code = idxCode !== -1 ? String(r[idxCode] || '').trim() : '';
+          prefix = idxPrefix !== -1 ? String(r[idxPrefix] || '').trim() : '';
+          rawName = String(r[idxName] || '').trim();
+          nickname = idxNick !== -1 ? String(r[idxNick] || '').trim() : '';
+          pin = idxPin !== -1 ? String(r[idxPin] || '').trim() : '';
+        } else if (r.length >= 7 || (hasCodeCol && hasPrefixCol)) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          student_code = String(r[2] || '').trim();
+          prefix = String(r[3] || '').trim();
+          rawName = String(r[4] || '').trim();
+          nickname = String(r[5] || '').trim();
+          pin = String(r[6] || '').trim();
+        } else if (hasCodeCol && !hasPrefixCol) {
+          classroom = String(r[0] || 'ม.1/1').trim();
+          no = String(r[1] || '').trim();
+          student_code = String(r[2] || '').trim();
+          rawName = String(r[3] || '').trim();
+          nickname = String(r[4] || '').trim();
+          pin = String(r[5] || '').trim();
+        } else if (hasPrefixCol || r.length >= 6) {
           classroom = String(r[0] || 'ม.1/1').trim();
           no = String(r[1] || '').trim();
           prefix = String(r[2] || '').trim();
@@ -2089,7 +2391,7 @@ function handleFileSelect(e) {
           no = String(roomCount + 1);
         }
         if (!pin) pin = String(Math.floor(1000 + Math.random() * 9000));
-        if (full_name) parsedImportStudents.push({ classroom, no, prefix, full_name, nickname, pin });
+        if (full_name) parsedImportStudents.push({ classroom, no, student_code, prefix, full_name, nickname, pin });
       }
 
       if (parsedImportStudents.length === 0) {
@@ -2102,12 +2404,13 @@ function handleFileSelect(e) {
         .slice(0, 50)
         .map(s => `
           <tr>
-            <td class="px-3 py-1.5">${s.classroom}</td>
-            <td class="px-3 py-1.5 text-slate-500">${s.no || '-'}</td>
-            <td class="px-3 py-1.5 text-slate-500">${s.prefix || '-'}</td>
-            <td class="px-3 py-1.5 font-medium">${s.full_name}</td>
-            <td class="px-3 py-1.5">${s.nickname || '-'}</td>
-            <td class="px-3 py-1.5 font-mono text-indigo-600">${s.pin}</td>
+            <td class="px-3 py-1.5">${escapeHtml(s.classroom)}</td>
+            <td class="px-3 py-1.5 text-slate-500">${escapeHtml(s.no || '-')}</td>
+            <td class="px-3 py-1.5 font-mono text-slate-600 dark:text-slate-300">${escapeHtml(s.student_code || '-')}</td>
+            <td class="px-3 py-1.5 text-slate-500">${escapeHtml(s.prefix || '-')}</td>
+            <td class="px-3 py-1.5 font-medium">${escapeHtml(s.full_name)}</td>
+            <td class="px-3 py-1.5">${escapeHtml(s.nickname || '-')}</td>
+            <td class="px-3 py-1.5 font-mono text-indigo-600">${escapeHtml(s.pin)}</td>
           </tr>
         `).join('');
       document.getElementById('importPreviewBox').classList.remove('hidden');
@@ -2153,7 +2456,7 @@ async function confirmImportStudents() {
 }
 
 function downloadTemplate() {
-  const csvContent = '\uFEFFชั้น/ทับ,เลขที่,คำนำหน้า,ชื่อ-นามสกุล,ชื่อเล่น,รหัส PIN\nม.1/1,1,ด.ช.,สมชาย ใจดี,ชาย,1001\nม.1/1,2,ด.ญ.,สมหญิง รักเรียน,หญิง,1002\n';
+  const csvContent = '\uFEFFชั้น/ทับ,เลขที่,รหัสนักเรียน,คำนำหน้า,ชื่อ-นามสกุล,ชื่อเล่น,รหัส PIN\nม.1/1,1,68001,ด.ช.,สมชาย ใจดี,ชาย,1001\nม.1/1,2,68002,ด.ญ.,สมหญิง รักเรียน,หญิง,1002\n';
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2372,9 +2675,11 @@ ${titleLine}- นักเรียน: ${stCount} คน
         session_id: sessId,
         classroom: s.classroom || 'ทั่วไป',
         no: String(s.no || idx + 1),
+        student_code: String(s.student_code || ''),
         prefix: s.prefix || '',
         full_name: s.full_name || s.fullName || '',
         nickname: s.nickname || '',
+        avatar_url: String(s.avatar_url || ''),
         pin: String(s.pin || '1234')
       })).filter(r => r.full_name.trim());
       if (stRows.length > 0) {
@@ -2753,4 +3058,108 @@ async function onTeacherNewResponseInserted(row) {
       n.close();
     };
   } catch (_) {}
+}
+
+
+// ================= รูปโปรไฟล์นักเรียน (Admin) =================
+let pendingAddStudentAvatarUrl = '';
+let activeAvatarUploadStudentId = null;
+
+function compressAvatarImageFile(file, size = 180, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      return reject(new Error('กรุณาเลือกไฟล์รูปภาพ'));
+    }
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sw = img.naturalWidth || img.width;
+          const sh = img.naturalHeight || img.height;
+          const side = Math.min(sw, sh);
+          const sx = Math.max(0, (sw - side) / 2);
+          const sy = Math.max(0, (sh - side) / 2);
+
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้'));
+      img.src = String(evt.target.result || '');
+    };
+    reader.onerror = () => reject(new Error('อ่านไฟล์ไม่สำเร็จ'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleAddStudentAvatarSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  try {
+    pendingAddStudentAvatarUrl = await compressAvatarImageFile(file, 180, 0.8);
+    const preview = document.getElementById('addStAvatarPreview');
+    const ph = document.getElementById('addStAvatarPh');
+    const clearBtn = document.getElementById('clearAddStAvatarBtn');
+    if (preview) { preview.src = pendingAddStudentAvatarUrl; preview.classList.remove('hidden'); }
+    if (ph) ph.classList.add('hidden');
+    if (clearBtn) clearBtn.classList.remove('hidden');
+  } catch (err) {
+    showToast('อัปโหลดรูปไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+function clearAddStudentAvatar() {
+  pendingAddStudentAvatarUrl = '';
+  const preview = document.getElementById('addStAvatarPreview');
+  const ph = document.getElementById('addStAvatarPh');
+  const clearBtn = document.getElementById('clearAddStAvatarBtn');
+  const inp = document.getElementById('addStAvatarInput');
+  if (preview) { preview.src = ''; preview.classList.add('hidden'); }
+  if (ph) ph.classList.remove('hidden');
+  if (clearBtn) clearBtn.classList.add('hidden');
+  if (inp) inp.value = '';
+}
+
+function triggerAdminStudentAvatarUpload(studentId) {
+  activeAvatarUploadStudentId = studentId;
+  const inp = document.getElementById('adminRowAvatarFileInput');
+  if (inp) {
+    inp.value = '';
+    inp.click();
+  }
+}
+
+async function handleAdminRowAvatarUpload(event) {
+  const file = event?.target?.files?.[0];
+  const stId = activeAvatarUploadStudentId;
+  if (!file || !stId) return;
+  try {
+    const dataUrl = await compressAvatarImageFile(file, 180, 0.8);
+    const { error } = await db.from('students').update({ avatar_url: dataUrl }).eq('id', stId);
+    if (error) throw error;
+    showToast('อัปเดตรูปโปรไฟล์นักเรียนเรียบร้อยแล้ว');
+    loadDashboard();
+  } catch (err) {
+    showToast('อัปเดตรูปไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    activeAvatarUploadStudentId = null;
+    if (event?.target) event.target.value = '';
+  }
+}
+
+async function removeAdminStudentAvatar(studentId) {
+  if (!confirm('ยืนยันการลบรูปโปรไฟล์ของนักเรียนคนนี้?')) return;
+  const { error } = await db.from('students').update({ avatar_url: '' }).eq('id', studentId);
+  if (error) return showToast('ลบรูปไม่สำเร็จ: ' + error.message, true);
+  showToast('ลบรูปโปรไฟล์เรียบร้อยแล้ว');
+  loadDashboard();
 }

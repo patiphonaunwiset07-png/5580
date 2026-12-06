@@ -118,6 +118,28 @@
           </select>
         </div>
 
+        <div id="studentAvatarCard" class="hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 p-3 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-12 h-12 rounded-full border-2 border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
+              <span id="studentAvatarFallback" class="text-base font-bold text-indigo-600 dark:text-indigo-300">👤</span>
+              <img id="studentAvatarImg" src="" alt="รูปโปรไฟล์" class="hidden w-full h-full object-cover" />
+            </div>
+            <div class="min-w-0">
+              <div id="studentAvatarName" class="text-xs font-bold truncate">-</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400">รูปโปรไฟล์จะแสดงบนปุ่มชื่อให้เพื่อนเห็น</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <label for="studentAvatarUploadInput" class="cursor-pointer text-[11px] font-semibold px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition">
+              📷 เปลี่ยนรูป
+            </label>
+            <input id="studentAvatarUploadInput" type="file" accept="image/*" onchange="handleStudentSelfAvatarUpload(event)" class="hidden" />
+            <button type="button" id="studentAvatarRemoveBtn" onclick="removeStudentSelfAvatar()" class="hidden text-[11px] px-2 py-1.5 rounded-lg border border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400">
+              ลบ
+            </button>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div id="nicknameInputWrap">
             <label class="block text-sm font-medium mb-1.5">ชื่อเล่นของคุณ <span class="text-rose-500">*</span></label>

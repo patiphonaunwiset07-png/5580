@@ -138,16 +138,20 @@ create table if not exists public.students (
   session_id bigint not null default 1 references public.survey_sessions(id) on delete cascade,
   classroom text default 'ม.1/1',
   no text default '',
+  student_code text default '',
   prefix text default '',
   full_name text not null,
   nickname text default '',
+  avatar_url text default '',
   pin text default '1234',
   created_at timestamptz default now()
 );
 
 alter table public.students add column if not exists session_id bigint not null default 1;
 alter table public.students add column if not exists classroom text default 'ม.1/1';
+alter table public.students add column if not exists student_code text default '';
 alter table public.students add column if not exists prefix text default '';
+alter table public.students add column if not exists avatar_url text default '';
 alter table public.students add column if not exists pin text default '1234';
 
 do $$

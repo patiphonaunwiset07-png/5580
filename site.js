@@ -152,7 +152,8 @@ function mapStudentRow(s) {
     no: String(s.no || '').trim(),
     prefix: String(s.prefix || '').trim(),
     fullName: String(s.full_name || '').trim(),
-    nickname: String(s.nickname || '').trim()
+    nickname: String(s.nickname || '').trim(),
+    avatarUrl: String(s.avatar_url || '').trim()
   };
 }
 
@@ -178,7 +179,7 @@ window.onload = async () => {
 
 async function fetchAllSurveyData(isInitial = false) {
   const [stRes, qRes, respRes, sessRes] = await Promise.all([
-    db.from('students').select('id, session_id, classroom, no, prefix, full_name, nickname').eq('session_id', activeSessionId).order('id', { ascending: true }),
+    db.from('students').select('id, session_id, classroom, no, prefix, full_name, nickname, avatar_url').eq('session_id', activeSessionId).order('id', { ascending: true }),
     db.from('questions').select('*').eq('session_id', activeSessionId).eq('is_active', true).order('sort_order', { ascending: true }),
     db.from('responses').select('full_name, classroom').eq('session_id', activeSessionId),
     db.from('survey_sessions').select('*').eq('id', activeSessionId).maybeSingle()
@@ -599,10 +600,12 @@ function onSelectStudent() {
   if (idx === '') {
     selectedStudent = null;
     document.getElementById('nicknameInput').value = '';
+    updateStudentAvatarCardUI();
     return;
   }
   selectedStudent = appData.filteredStudents[Number(idx)];
   document.getElementById('nicknameInput').value = selectedStudent.nickname || '';
+  updateStudentAvatarCardUI();
 }
 
 function buildPeerChoices() {
@@ -632,6 +635,7 @@ function buildPeerChoices() {
     appData.peerChoices.push({
       studentId: p.id,
       label: newLabel,
+      avatarUrl: p.avatarUrl || '',
       searchKey: `${newLabel} ${p.prefix} ${p.fullName} ${p.no}`.toLowerCase()
     });
   });
@@ -748,8 +752,11 @@ function renderQuestions() {
       const isSelected = ansArr.includes(peer.label);
       const cls = isSelf ? 'chip-disabled bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
         : isSelected ? 'chip-active' : 'bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700';
+      const avatarHtml = peer.avatarUrl
+        ? `<img src="${escapeHtml(peer.avatarUrl)}" alt="" class="w-5 h-5 rounded-full object-cover shrink-0 border border-white/60" />`
+        : '';
       chipsHtml += `<button type="button" ${isSelf ? 'disabled' : `onclick="togglePick(${qIdx}, '${escapeJs(peer.label)}')"`}
-        class="chip text-xs font-medium px-3 py-1.5 rounded-full border ${cls}">${escapeHtml(peer.label)}</button>`;
+        class="chip inline-flex items-center gap-1.5 text-xs font-medium ${peer.avatarUrl ? 'pl-1.5 pr-3 py-1' : 'px-3 py-1.5'} rounded-full border ${cls}">${avatarHtml}<span>${escapeHtml(peer.label)}</span></button>`;
     });
 
     const noneActive = ansArr.includes('ไม่มี');
@@ -1321,4 +1328,101 @@ async function triggerLocalMobileNotification(title, body, tag = 'who-is-it', ta
       n.close();
     };
   } catch (_) {}
+}
+
+
+// ================= รูปโปรไฟล์นักเรียน (Student Side) =================
+function updateStudentAvatarCardUI() {
+  const card = document.getElementById('studentAvatarCard');
+  if (!card) return;
+  if (!selectedStudent) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  const imgEl = document.getElementById('studentAvatarImg');
+  const fbEl = document.getElementById('studentAvatarFallback');
+  const nameEl = document.getElementById('studentAvatarName');
+  const rmBtn = document.getElementById('studentAvatarRemoveBtn');
+
+  if (nameEl) nameEl.textContent = getFullDisplayName(selectedStudent);
+  if (selectedStudent.avatarUrl) {
+    if (imgEl) { imgEl.src = selectedStudent.avatarUrl; imgEl.classList.remove('hidden'); }
+    if (fbEl) fbEl.classList.add('hidden');
+    if (rmBtn) rmBtn.classList.remove('hidden');
+  } else {
+    if (imgEl) { imgEl.src = ''; imgEl.classList.add('hidden'); }
+    if (fbEl) {
+      fbEl.textContent = (selectedStudent.nickname || selectedStudent.fullName || '👤').trim().charAt(0);
+      fbEl.classList.remove('hidden');
+    }
+    if (rmBtn) rmBtn.classList.add('hidden');
+  }
+}
+
+function compressStudentSelfAvatar(file, size = 180, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) return reject(new Error('กรุณาเลือกไฟล์รูปภาพ'));
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const sw = img.naturalWidth || img.width;
+          const sh = img.naturalHeight || img.height;
+          const side = Math.min(sw, sh);
+          const sx = Math.max(0, (sw - side) / 2);
+          const sy = Math.max(0, (sh - side) / 2);
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้'));
+      img.src = String(evt.target.result || '');
+    };
+    reader.onerror = () => reject(new Error('อ่านไฟล์ไม่สำเร็จ'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleStudentSelfAvatarUpload(event) {
+  const file = event?.target?.files?.[0];
+  if (!file || !selectedStudent) return;
+  try {
+    const dataUrl = await compressStudentSelfAvatar(file, 180, 0.8);
+    const { error } = await db.from('students').update({ avatar_url: dataUrl }).eq('id', selectedStudent.id);
+    if (error) throw error;
+    selectedStudent.avatarUrl = dataUrl;
+    const foundAll = appData.allStudents.find(s => s.id === selectedStudent.id);
+    if (foundAll) foundAll.avatarUrl = dataUrl;
+    updateStudentAvatarCardUI();
+    showToast('บันทึกรูปโปรไฟล์เรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('อัปโหลดรูปโปรไฟล์ไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    if (event?.target) event.target.value = '';
+  }
+}
+
+async function removeStudentSelfAvatar() {
+  if (!selectedStudent) return;
+  try {
+    const { error } = await db.from('students').update({ avatar_url: '' }).eq('id', selectedStudent.id);
+    if (error) throw error;
+    selectedStudent.avatarUrl = '';
+    const foundAll = appData.allStudents.find(s => s.id === selectedStudent.id);
+    if (foundAll) foundAll.avatarUrl = '';
+    updateStudentAvatarCardUI();
+    showToast('ลบรูปโปรไฟล์เรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('ลบรูปโปรไฟล์ไม่สำเร็จ: ' + err.message, true);
+  }
 }
