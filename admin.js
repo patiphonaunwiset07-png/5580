@@ -157,6 +157,7 @@ function applyRolePermissionsToUI() {
   teacherTabBtn?.classList.toggle('hidden', !showAccounts);
   devMsgsTabBtn?.classList.toggle('hidden', !showAccounts);
   masterTabBtn?.classList.toggle('hidden', !showMaster);
+  document.getElementById('tabBtn_auditlog')?.classList.toggle('hidden', !showMaster);
   openMasterBtn?.classList.toggle('hidden', !showMaster);
   directUploadWrap?.classList.toggle('hidden', !showMaster);
   downloadTplInline?.classList.toggle('hidden', !showMaster);
@@ -431,6 +432,7 @@ async function createTeacherAccount() {
     await loadTeachersList();
     const { data: { user } } = await db.auth.getUser();
     await initTeacherSessions(user || currentAdminUser);
+    logAdminAudit('create_user', `เพิ่มบัญชี ${email} (${fullName}) สิทธิ์ ${role}`, null);
     showToast(`เพิ่มบัญชี "${fullName}" เรียบร้อย (รหัสผ่าน: ${password})`);
   } catch (err) {
     showToast('เพิ่มบัญชีไม่สำเร็จ: ' + err.message, true);
@@ -486,7 +488,8 @@ async function deleteTeacherAccount(userId, email, fullName) {
       }
       showToast(`ลบสิทธิ์ "${label}" ออกจากระบบแล้ว (หากต้องการลบอีเมลออกจาก Auth ให้รัน schema.sql ล่าสุด)`);
     } else {
-      showToast(`ลบบัญชี "${label}" ออกจากระบบเรียบร้อยแล้ว`);
+      logAdminAudit('delete_user', `ลบบัญชี ${email || userId} (${label})`, null);
+    showToast(`ลบบัญชี "${label}" ออกจากระบบเรียบร้อยแล้ว`);
     }
 
     await loadTeachersList();
@@ -506,6 +509,7 @@ async function toggleTeacherActive(userId, nextActive) {
     const { error } = await db.from('user_roles').update({ is_active: nextActive }).eq('user_id', userId);
     if (error) throw error;
     await loadTeachersList();
+    logAdminAudit('toggle_user_active', `${nextActive ? 'เปิดสิทธิ์' : 'ระงับสิทธิ์'} ผู้ใช้ ${userId}`, null);
     showToast(nextActive ? 'เปิดสิทธิ์การใช้งานเรียบร้อยแล้ว' : 'ระงับสิทธิ์การใช้งานเรียบร้อยแล้ว');
   } catch (err) {
     showToast('ผิดพลาด: ' + err.message, true);
@@ -734,6 +738,7 @@ async function createNewSession() {
     await initTeacherSessions(user || currentAdminUser);
     initQrTab();
     await loadDashboard();
+    logAdminAudit('create_session', `สร้างรอบใหม่ #${newId} [${session_type}] ${title}`, newId);
     showToast(`สร้างรอบใหม่ "${title}" เรียบร้อยแล้ว`);
   } catch (err) {
     showToast('สร้างรอบไม่สำเร็จ: ' + err.message, true);
@@ -757,6 +762,7 @@ async function deleteCurrentSession() {
     await initTeacherSessions(user || currentAdminUser);
     initQrTab();
     await loadDashboard();
+    logAdminAudit('delete_session', `ลบรอบ "${label}"`, activeAdminSessionId);
     showToast(`ลบรอบ "${label}" เรียบร้อยแล้ว`);
   } catch (err) {
     showToast('ลบรอบไม่สำเร็จ: ' + err.message, true);
@@ -861,11 +867,12 @@ function subscribeRealtime() {
 }
 
 function switchTab(tab) {
-  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'devmsgs'].forEach(t => {
+  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'auditlog', 'devmsgs'].forEach(t => {
     document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
     document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);
   });
   if (tab === 'devmsgs' && typeof loadDevMessages === 'function') loadDevMessages();
+  if (tab === 'auditlog' && typeof loadAuditLogs === 'function') loadAuditLogs();
   if (tab === 'omr' && typeof refreshOmrTab === 'function') {
     refreshOmrTab();
   } else if (tab !== 'omr' && typeof stopOmrCamera === 'function') {
@@ -1130,6 +1137,20 @@ async function loadDashboard(isRealtime = false) {
       if (useNickEl) useNickEl.checked = settings.use_nickname !== false;
       const showQuizEl = document.getElementById('set_showQuizResult');
       if (showQuizEl) showQuizEl.checked = settings.show_quiz_result !== false;
+      const shufQEl = document.getElementById('set_quizShuffleQuestions');
+      if (shufQEl) shufQEl.checked = Boolean(settings.quiz_shuffle_questions);
+      const shufCEl = document.getElementById('set_quizShuffleChoices');
+      if (shufCEl) shufCEl.checked = Boolean(settings.quiz_shuffle_choices);
+      const timeLimEl = document.getElementById('set_quizTimeLimitMinutes');
+      if (timeLimEl) timeLimEl.value = Number(settings.quiz_time_limit_minutes) || 0;
+      const detTabEl = document.getElementById('set_quizDetectTabSwitch');
+      if (detTabEl) detTabEl.checked = Boolean(settings.quiz_detect_tab_switch);
+      const maxTabEl = document.getElementById('set_quizMaxTabSwitches');
+      if (maxTabEl) maxTabEl.value = Number(settings.quiz_max_tab_switches) || 0;
+      const whUrlEl = document.getElementById('set_webhookUrl');
+      if (whUrlEl) whUrlEl.value = settings.webhook_url || '';
+      const whNotifyEl = document.getElementById('set_webhookNotifyOnSubmit');
+      if (whNotifyEl) whNotifyEl.checked = Boolean(settings.webhook_notify_on_submit);
       const satLockEl = document.getElementById('set_satLockDevice');
       if (satLockEl) satLockEl.checked = settings.sat_lock_device !== false;
       const satLockRoomEl = document.getElementById('set_satLockRoom');
@@ -3243,6 +3264,13 @@ async function saveAdminSettings() {
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
       show_quiz_result: document.getElementById('set_showQuizResult') ? document.getElementById('set_showQuizResult').checked : true,
+      quiz_shuffle_questions: document.getElementById('set_quizShuffleQuestions') ? document.getElementById('set_quizShuffleQuestions').checked : false,
+      quiz_shuffle_choices: document.getElementById('set_quizShuffleChoices') ? document.getElementById('set_quizShuffleChoices').checked : false,
+      quiz_time_limit_minutes: Math.max(0, Math.min(300, Number(document.getElementById('set_quizTimeLimitMinutes')?.value) || 0)),
+      quiz_detect_tab_switch: document.getElementById('set_quizDetectTabSwitch') ? document.getElementById('set_quizDetectTabSwitch').checked : false,
+      quiz_max_tab_switches: Math.max(0, Math.min(50, Number(document.getElementById('set_quizMaxTabSwitches')?.value) || 0)),
+      webhook_url: (document.getElementById('set_webhookUrl')?.value || '').trim(),
+      webhook_notify_on_submit: document.getElementById('set_webhookNotifyOnSubmit') ? document.getElementById('set_webhookNotifyOnSubmit').checked : false,
       sat_lock_device: satLockDevVal,
       sat_lock_room: satLockRmVal,
       sat_use_fingerprint: satUseFpVal,
@@ -3269,9 +3297,16 @@ async function saveAdminSettings() {
       delete basePayload.sat_require_coupon;
       delete basePayload.sat_min_seconds;
       delete basePayload.sat_coupons_json;
+      delete basePayload.quiz_shuffle_questions;
+      delete basePayload.quiz_shuffle_choices;
+      delete basePayload.quiz_time_limit_minutes;
+      delete basePayload.quiz_detect_tab_switch;
+      delete basePayload.quiz_max_tab_switches;
+      delete basePayload.webhook_url;
+      delete basePayload.webhook_notify_on_submit;
       const retry = await db.from('survey_sessions').update(basePayload).eq('id', activeAdminSessionId);
       if (!retry.error) {
-        throw new Error('ยังไม่ได้รัน SQL อัปเดตคอลัมน์กันปั่นยอด (sat_*) ใน Supabase — กรุณารัน SQL ใน schema.sql ก่อนครับ');
+        throw new Error('ยังไม่ได้รัน SQL อัปเดตคอลัมน์ใหม่ (v102) ใน Supabase — บันทึกค่าพื้นฐานให้แล้ว กรุณารัน SQL เพื่อเปิดใช้คุมสอบ/Webhook ครับ');
       }
       error = retry.error;
     }
@@ -3297,6 +3332,7 @@ async function saveAdminSettings() {
         Notification.requestPermission().catch(() => {});
       }
     }
+    logAdminAudit('save_settings', `บันทึกการตั้งค่ารอบ #${activeAdminSessionId} (${newTitle})`, activeAdminSessionId);
     showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว');
   } catch (err) {
     showToast('ผิดพลาด: ' + err.message, true);
@@ -4388,7 +4424,8 @@ async function clearMasterRosterAll() {
   if (!confirm('ยืนยันล้างรายชื่อทั้งหมดในคลังกลางของโรงเรียน? (รายชื่อที่ดึงไปอยู่ในแต่ละรอบแล้วจะยังคงอยู่)')) return;
   const { error } = await db.from('school_students').delete().neq('id', 0);
   if (error) return showToast('ล้างคลังกลางไม่สำเร็จ: ' + error.message, true);
-  showToast('ล้างคลังรายชื่อกลางเรียบร้อยแล้ว');
+  logAdminAudit('clear_master_roster', 'ล้างคลังรายชื่อกลางของโรงเรียนทั้งหมด', null);
+    showToast('ล้างคลังรายชื่อกลางเรียบร้อยแล้ว');
   await loadMasterRoster();
 }
 
@@ -4861,9 +4898,21 @@ function renderSpecialModeSummary(sType, activeQuestions, students, responses) {
     const minGot = scoredList.length > 0 ? Math.min(...scoredList.map(r => r.calcScore)) : 0;
     const passCount = scoredList.filter(r => maxTotal > 0 && (r.calcScore / maxTotal) >= 0.5).length;
 
+    const formatDurationTh = (sec) => {
+      const s = Number(sec) || 0;
+      if (s <= 0) return '-';
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m > 0 ? `${m} น. ${r} วิ` : `${r} วิ`;
+    };
+
     const studentRows = scoredList.map((r, i) => {
       const pct = maxTotal > 0 ? Math.round((r.calcScore / maxTotal) * 100) : 0;
       const passed = pct >= 50;
+      const tabs = Number(r.tab_switch_count) || 0;
+      const tabBadge = tabs > 0
+        ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">⚠️ ${tabs} ครั้ง</span>`
+        : '<span class="text-[11px] text-slate-400">0</span>';
       return `
         <tr>
           <td class="px-3 py-2 text-slate-500">${i + 1}</td>
@@ -4872,22 +4921,66 @@ function renderSpecialModeSummary(sType, activeQuestions, students, responses) {
           <td class="px-3 py-2 font-semibold">${escapeHtml(formatFullName(r))}</td>
           <td class="px-3 py-2 text-right font-bold text-indigo-600 dark:text-indigo-400">${r.calcScore} / ${maxTotal}</td>
           <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${passed ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${pct}% (${passed ? 'ผ่าน' : 'ไม่ผ่าน'})</span></td>
+          <td class="px-3 py-2 text-center text-slate-500">${formatDurationTh(r.time_spent_seconds)}</td>
+          <td class="px-3 py-2 text-center">${tabBadge}</td>
         </tr>
       `;
     }).join('');
 
     const itemStatsRows = activeQuestions.map((qObj, idx) => {
       const corr = String(qObj.correct_answer || '').trim();
+      const choiceCounts = { 'ก': 0, 'ข': 0, 'ค': 0, 'ง': 0 };
       let rightCnt = 0;
+      let blankCnt = 0;
       responses.forEach(r => {
         const ans = Array.isArray(r.answers) ? String(r.answers[idx] || '').trim() : '';
         if (corr && ans === corr) rightCnt++;
+        if (choiceCounts[ans] !== undefined) choiceCounts[ans]++;
+        else blankCnt++;
       });
-      const pct = responses.length > 0 ? Math.round((rightCnt / responses.length) * 100) : 0;
+      const total = responses.length;
+      const pVal = total > 0 ? (rightCnt / total) : 0;
+      const pct = Math.round(pVal * 100);
+      const diffBadge = total === 0
+        ? '<span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-500">ยังไม่มีข้อมูล</span>'
+        : pVal >= 0.8
+          ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-100 text-sky-700">ง่ายมาก (p=' + pVal.toFixed(2) + ')</span>'
+          : pVal >= 0.2
+            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700">เหมาะสม (p=' + pVal.toFixed(2) + ')</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700">ยากมาก (p=' + pVal.toFixed(2) + ')</span>';
+
+      let topDistractor = '';
+      let topDistractorCnt = 0;
+      ['ก', 'ข', 'ค', 'ง'].forEach(k => {
+        if (k !== corr && choiceCounts[k] > topDistractorCnt) {
+          topDistractorCnt = choiceCounts[k];
+          topDistractor = k;
+        }
+      });
+
+      const distPills = ['ก', 'ข', 'ค', 'ง'].map(k => {
+        const c = choiceCounts[k];
+        const cp = total > 0 ? Math.round((c / total) * 100) : 0;
+        const isCorr = k === corr;
+        const isTopWrong = !isCorr && k === topDistractor && c > 0;
+        const cls = isCorr
+          ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700 font-bold'
+          : isTopWrong
+            ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700 font-semibold'
+            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+        return `<span class="px-2 py-0.5 rounded-md border text-[11px] ${cls}">${k}: ${c} (${cp}%)${isCorr ? ' ✓' : isTopWrong ? ' ⚠️ตัวลวงเด่น' : ''}</span>`;
+      }).join(' ');
+
       return `
-        <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-lg border border-slate-100 dark:border-slate-700 text-xs">
-          <span>${escapeHtml(qObj.title)} <span class="text-emerald-600 font-bold">(เฉลย: ${escapeHtml(corr || '-')})</span></span>
-          <span class="shrink-0 font-bold ${pct >= 50 ? 'text-emerald-600' : 'text-amber-600'}">ตอบถูก ${rightCnt}/${responses.length} คน (${pct}%)</span>
+        <div class="bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold">${escapeHtml(qObj.title)} <span class="text-emerald-600 dark:text-emerald-400 font-bold">(เฉลย: ${escapeHtml(corr || '-')})</span></span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${diffBadge}
+              <span class="font-bold ${pct >= 50 ? 'text-emerald-600' : 'text-amber-600'}">ถูก ${rightCnt}/${total} (${pct}%)</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">${distPills}${blankCnt > 0 ? `<span class="px-2 py-0.5 rounded-md border text-[11px] bg-slate-100 dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-700">ไม่ตอบ: ${blankCnt}</span>` : ''}</div>
         </div>
       `;
     }).join('');
@@ -4924,6 +5017,8 @@ function renderSpecialModeSummary(sType, activeQuestions, students, responses) {
                 <th class="px-3 py-2">ชื่อ-นามสกุล</th>
                 <th class="px-3 py-2 text-right">คะแนนที่ได้</th>
                 <th class="px-3 py-2 text-center">ผลประเมิน</th>
+                <th class="px-3 py-2 text-center">เวลาที่ใช้</th>
+                <th class="px-3 py-2 text-center">สลับหน้าจอ</th>
               </tr>
             </thead>
             <tbody class="divide-y dark:divide-slate-700">${studentRows || '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">ยังไม่มีผู้ส่งข้อสอบ</td></tr>'}</tbody>
@@ -5158,4 +5253,160 @@ function copySatCoupons() {
   navigator.clipboard.writeText(text)
     .then(() => showToast(`คัดลอกรหัสทั้ง ${list.length} รหัสเรียบร้อยแล้ว`))
     .catch(() => showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกในช่องข้อความ', true));
+}
+
+
+// ==============================================================================
+// ระบบบันทึกประวัติการใช้งาน (Audit Log) & แจ้งเตือน Webhook (v102)
+// ==============================================================================
+let auditLogsCache = [];
+
+async function logAdminAudit(action, detail = '', sessionId = null) {
+  try {
+    if (!currentAdminUser?.id) return;
+    await db.from('audit_logs').insert([{
+      session_id: sessionId || null,
+      actor_id: currentAdminUser.id,
+      actor_email: currentAdminUser.email || '',
+      actor_role: currentAdminRole || 'teacher',
+      action: String(action || 'unknown'),
+      detail: String(detail || '')
+    }]);
+  } catch (_) {}
+}
+
+async function loadAuditLogs() {
+  if (!canManageMasterRoster()) return;
+  const tbody = document.getElementById('auditLogsTableBody');
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">กำลังโหลดประวัติการใช้งาน...</td></tr>';
+  }
+  try {
+    const { data, error } = await db
+      .from('audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(150);
+    if (error) throw error;
+    auditLogsCache = data || [];
+    renderAuditLogs();
+  } catch (err) {
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="5" class="px-3 py-6 text-center text-amber-600">ไม่สามารถโหลดประวัติการใช้งานได้ (กรุณารัน SQL อัปเดต v102 ก่อน): ${escapeHtml(err.message || '')}</td></tr>`;
+    }
+  }
+}
+
+function renderAuditLogs() {
+  const tbody = document.getElementById('auditLogsTableBody');
+  if (!tbody) return;
+  const q = (document.getElementById('auditLogSearchInput')?.value || '').trim().toLowerCase();
+  const rows = auditLogsCache.filter(r => {
+    if (!q) return true;
+    const hay = `${r.actor_email || ''} ${r.actor_role || ''} ${r.action || ''} ${r.detail || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">ยังไม่มีประวัติการใช้งาน</td></tr>';
+    return;
+  }
+
+  const actionLabels = {
+    create_session: '➕ สร้างรอบใหม่',
+    delete_session: '🗑️ ลบรอบ',
+    save_settings: '⚙️ บันทึกการตั้งค่า',
+    create_user: '👤 เพิ่มบัญชีผู้ใช้',
+    change_role: '🔑 เปลี่ยนระดับสิทธิ์',
+    toggle_user_active: '🚫 เปิด/ระงับบัญชี',
+    delete_user: '❌ ลบบัญชีผู้ใช้',
+    clear_master_roster: '🧹 ล้างคลังรายชื่อกลาง',
+    send_webhook_summary: '🔔 ส่งสรุปผลเข้า Webhook'
+  };
+
+  tbody.innerHTML = rows.map(r => {
+    const dt = r.created_at ? new Date(r.created_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'medium' }) : '-';
+    const rMeta = getRoleMeta(r.actor_role || 'teacher');
+    const actTxt = actionLabels[r.action] || r.action || '-';
+    return `
+      <tr>
+        <td class="px-3 py-2 text-slate-500 whitespace-nowrap">${escapeHtml(dt)}</td>
+        <td class="px-3 py-2 font-medium">${escapeHtml(r.actor_email || '-')}</td>
+        <td class="px-3 py-2"><span class="${rMeta.pillCls}">${rMeta.label}</span></td>
+        <td class="px-3 py-2 font-semibold whitespace-nowrap">${escapeHtml(actTxt)}</td>
+        <td class="px-3 py-2 text-slate-600 dark:text-slate-300">${escapeHtml(r.detail || '-')}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function sendWebhookNotification(webhookUrl, textMsg) {
+  const url = String(webhookUrl || '').trim();
+  if (!url) throw new Error('ยังไม่ได้ระบุ Webhook URL');
+  let bodyPayload = { content: textMsg, text: textMsg, message: textMsg };
+  if (url.includes('discord.com/api/webhooks') || url.includes('discordapp.com/api/webhooks')) {
+    bodyPayload = { content: textMsg };
+  } else if (url.includes('api.telegram.org/bot')) {
+    bodyPayload = { text: textMsg };
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(bodyPayload)
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return true;
+}
+
+async function testSessionWebhook() {
+  const url = (document.getElementById('set_webhookUrl')?.value || '').trim();
+  if (!url) return showToast('กรุณาวาง Webhook URL ก่อนทดสอบ', true);
+  try {
+    const title = document.getElementById('set_siteTitle')?.value?.trim() || `รอบที่ #${activeAdminSessionId}`;
+    await sendWebhookNotification(url, `🧪 ทดสอบการแจ้งเตือนจากระบบจัดการครู Pro
+📌 รอบ: ${title}
+✅ เชื่อมต่อ Webhook สำเร็จ!`);
+    showToast('ส่งข้อความทดสอบเข้า Webhook เรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('ส่งทดสอบไม่สำเร็จ (ตรวจสอบ URL หรือ CORS): ' + err.message, true);
+  }
+}
+
+async function sendSummaryToWebhook() {
+  const url = (document.getElementById('set_webhookUrl')?.value || '').trim();
+  if (!url) return showToast('กรุณาวาง Webhook URL ก่อนส่งสรุปผล', true);
+  try {
+    const title = document.getElementById('set_siteTitle')?.value?.trim() || `รอบที่ #${activeAdminSessionId}`;
+    const totalSt = dashboardCache?.allStudents?.length || 0;
+    const totalResp = dashboardCache?.responses?.length || 0;
+    const mode = dashboardCache?.settings?.session_type || 'who_is_it';
+    let extra = '';
+    if (mode === 'quiz' && totalResp > 0) {
+      const qs = (dashboardCache?.questions || []).filter(q => q.is_active);
+      const maxTotal = qs.reduce((s, q) => s + (Number(q.points) || 1), 0);
+      let sumSc = 0;
+      (dashboardCache?.responses || []).forEach(r => {
+        let sc = 0;
+        qs.forEach((qObj, idx) => {
+          const ans = Array.isArray(r.answers) ? String(r.answers[idx] || '').trim() : '';
+          const corr = String(qObj.correct_answer || '').trim();
+          if (corr && ans === corr) sc += (Number(qObj.points) || 1);
+        });
+        sumSc += sc;
+      });
+      const avg = (sumSc / totalResp).toFixed(2);
+      extra = `
+📝 คะแนนเฉลี่ย: ${avg} / ${maxTotal}`;
+    }
+    const msg = `📊 สรุปผลรอบ: ${title}
+✅ ส่งคำตอบแล้ว: ${totalResp} รายการ${totalSt > 0 ? ` (จากนักเรียน ${totalSt} คน)` : ''}${extra}
+🕒 อัปเดตเมื่อ: ${new Date().toLocaleString('th-TH')}`;
+    await sendWebhookNotification(url, msg);
+    logAdminAudit('send_webhook_summary', `ส่งสรุปผลรอบ #${activeAdminSessionId} เข้า Webhook`, activeAdminSessionId);
+    showToast('ส่งสรุปผลเข้าแชทเรียบร้อยแล้ว!');
+  } catch (err) {
+    showToast('ส่งสรุปผลไม่สำเร็จ: ' + err.message, true);
+  }
 }

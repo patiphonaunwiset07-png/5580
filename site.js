@@ -266,6 +266,13 @@ async function fetchAllSurveyData(isInitial = false) {
     allow_text_answer: Boolean(sessionRow.allow_text_answer),
     session_type: sessionRow.session_type || 'who_is_it',
     show_quiz_result: sessionRow.show_quiz_result !== false,
+    quiz_shuffle_questions: Boolean(sessionRow.quiz_shuffle_questions),
+    quiz_shuffle_choices: Boolean(sessionRow.quiz_shuffle_choices),
+    quiz_time_limit_minutes: Number(sessionRow.quiz_time_limit_minutes) || 0,
+    quiz_detect_tab_switch: Boolean(sessionRow.quiz_detect_tab_switch),
+    quiz_max_tab_switches: Number(sessionRow.quiz_max_tab_switches) || 0,
+    webhook_url: sessionRow.webhook_url || '',
+    webhook_notify_on_submit: Boolean(sessionRow.webhook_notify_on_submit),
     sat_lock_device: sessionRow.sat_lock_device !== false,
     sat_lock_room: Boolean(sessionRow.sat_lock_room),
     sat_use_fingerprint: Boolean(sessionRow.sat_use_fingerprint),
@@ -358,6 +365,13 @@ async function fetchAllSurveyData(isInitial = false) {
       allowTextAnswer: Boolean(settings.allow_text_answer),
       sessionType: settings.session_type || 'who_is_it',
       showQuizResult: settings.show_quiz_result !== false,
+      quizShuffleQuestions: Boolean(settings.quiz_shuffle_questions),
+      quizShuffleChoices: Boolean(settings.quiz_shuffle_choices),
+      quizTimeLimitMinutes: Number(settings.quiz_time_limit_minutes) || 0,
+      quizDetectTabSwitch: Boolean(settings.quiz_detect_tab_switch),
+      quizMaxTabSwitches: Number(settings.quiz_max_tab_switches) || 0,
+      webhookUrl: settings.webhook_url || '',
+      webhookNotifyOnSubmit: Boolean(settings.webhook_notify_on_submit),
       satLockDevice: settings.sat_lock_device !== false,
       satLockRoom: Boolean(settings.sat_lock_room),
       satUseFingerprint: Boolean(settings.sat_use_fingerprint),
@@ -806,6 +820,9 @@ async function startSurvey() {
   if (submitBtnEl) {
     submitBtnEl.textContent = curSessionType === 'quiz' ? 'ส่งคำตอบแบบทดสอบ ✓' : 'ส่งแบบสอบถาม ✓';
   }
+  if (curSessionType === 'quiz' && typeof initQuizProctoringAndShuffle === 'function') {
+    initQuizProctoringAndShuffle();
+  }
   renderQuestions();
   if (typeof syncSatAntiSpamUI === 'function') syncSatAntiSpamUI();
   document.getElementById('step1').classList.add('hidden');
@@ -815,6 +832,7 @@ async function startSurvey() {
 }
 
 function backToStep1() {
+  if (typeof stopQuizExamMonitor === 'function') stopQuizExamMonitor();
   document.getElementById('step2').classList.add('hidden');
   document.getElementById('progressContainer').classList.add('hidden');
   document.getElementById('step1').classList.remove('hidden');
@@ -880,7 +898,12 @@ function renderQuestions() {
     { val: '1', label: '1', desc: 'น้อยที่สุด' }
   ];
 
-  appData.questions.forEach((qObj, qIdx) => {
+  const displayIndices = (sType === 'quiz' && Array.isArray(quizDisplayOrder) && quizDisplayOrder.length === appData.questions.length)
+    ? quizDisplayOrder
+    : appData.questions.map((_, i) => i);
+
+  displayIndices.forEach((qIdx, visualPos) => {
+    const qObj = appData.questions[qIdx];
     const card = document.createElement('div');
     card.id = `qCard_${qIdx}`;
     card.className = 'card-surface rounded-2xl shadow-sm p-4 border transition';
@@ -940,12 +963,18 @@ function renderQuestions() {
       const filled = val.trim().length > 0;
       const choiceKeys = ['ก', 'ข', 'ค', 'ง'];
       const opts = Array.isArray(qObj.options) ? qObj.options : [];
-      const choicesHtml = choiceKeys.map((k, idx) => {
-        const optText = (opts[idx] || '').trim();
-        if (!optText && idx >= 2) return '';
-        const active = val === k;
+      const validChoiceIndices = choiceKeys.map((_, idx) => idx).filter(idx => Boolean((opts[idx] || '').trim()) || idx < 2);
+      const shuffledIdxList = (quizChoiceOrderMap[qIdx] && quizChoiceOrderMap[qIdx].length === validChoiceIndices.length)
+        ? quizChoiceOrderMap[qIdx]
+        : validChoiceIndices;
+
+      const choicesHtml = shuffledIdxList.map((origIdx, dispIdx) => {
+        const origKey = choiceKeys[origIdx];
+        const dispKey = choiceKeys[dispIdx];
+        const optText = (opts[origIdx] || '').trim();
+        const active = val === origKey;
         return `
-          <button type="button" onclick="selectSingleChoiceAnswer(${qIdx}, '${k}')"
+          <button type="button" onclick="selectSingleChoiceAnswer(${qIdx}, '${origKey}')"
             class="w-full text-left px-3.5 py-2.5 rounded-xl border flex items-center gap-3 transition ${
               active
                 ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
@@ -953,8 +982,8 @@ function renderQuestions() {
             }">
             <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
               active ? 'bg-white text-indigo-700' : 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300'
-            }">${k}</span>
-            <span class="text-xs sm:text-sm font-medium">${escapeHtml(optText || `ตัวเลือก ${k}`)}</span>
+            }">${dispKey}</span>
+            <span class="text-xs sm:text-sm font-medium">${escapeHtml(optText || `ตัวเลือก ${dispKey}`)}</span>
           </button>
         `;
       }).join('');
@@ -1079,7 +1108,7 @@ function updateProgress() {
   document.getElementById('progressBar').style.width = `${(done / appData.questions.length) * 100}%`;
 }
 
-async function submitForm() {
+async function submitForm(forceAutoSubmit = false) {
   if (!isSurveyOpenNow()) {
     updateAutoCloseUI();
     return showToast('หมดเวลาการทำแบบสอบถามแล้ว ไม่สามารถส่งคำตอบได้', true);
@@ -1105,7 +1134,7 @@ async function submitForm() {
     if (sType === 'satisfaction' && appData.questions[idx]?.questionType === 'comment') return false;
     return !isAnswerFilled(a);
   });
-  if (missingIdx !== -1) {
+  if (!forceAutoSubmit && missingIdx !== -1) {
     const el = document.getElementById(`qCard_${missingIdx}`);
     el.classList.add('ring-2', 'ring-rose-500');
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1314,13 +1343,27 @@ async function submitForm() {
     if (sType === 'quiz') {
       insertPayload.score = computedScore;
       insertPayload.max_score = computedMaxScore;
+      insertPayload.tab_switch_count = Number(quizTabSwitchCount) || 0;
+      insertPayload.time_spent_seconds = quizStartedAtMs ? Math.max(1, Math.floor((Date.now() - quizStartedAtMs) / 1000)) : 0;
     }
     if (satDeviceFp) insertPayload.device_fingerprint = satDeviceFp;
     if (satUsedToken) insertPayload.used_token = satUsedToken;
 
-    const { error } = await db.from('responses').insert([insertPayload]);
+    let { error } = await db.from('responses').insert([insertPayload]);
+    if (error && /column|schema cache/i.test(error.message || '')) {
+      const safePayload = { ...insertPayload };
+      delete safePayload.tab_switch_count;
+      delete safePayload.time_spent_seconds;
+      const retryIns = await db.from('responses').insert([safePayload]);
+      error = retryIns.error;
+    }
 
     if (error) throw error;
+    if (typeof stopQuizExamMonitor === 'function') stopQuizExamMonitor();
+
+    if (appData.config.webhookUrl && appData.config.webhookNotifyOnSubmit && typeof triggerSubmitWebhook === 'function') {
+      triggerSubmitWebhook(sType, insertPayload, computedScore, computedMaxScore);
+    }
 
     if (sType === 'satisfaction') {
       if (appData.config.satLockDevice) setSatLocalDeviceLock();
@@ -2398,4 +2441,151 @@ function syncSatAntiSpamUI() {
     submitBtn.textContent = 'อุปกรณ์นี้ส่งแบบประเมินไปแล้ว';
     submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
   }
+}
+
+
+// ==============================================================================
+// ระบบสุ่มข้อสอบ สลับช้อยส์ จับเวลาสอบ ตรวจจับสลับหน้าจอ & Webhook (v102)
+// ==============================================================================
+let quizDisplayOrder = [];
+let quizChoiceOrderMap = {};
+let quizTimerInterval = null;
+let quizStartedAtMs = 0;
+let quizTabSwitchCount = 0;
+let quizLastSwitchAtMs = 0;
+let quizAutoSubmitted = false;
+
+function shuffleArrayInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function initQuizProctoringAndShuffle() {
+  stopQuizExamMonitor();
+  quizStartedAtMs = Date.now();
+  quizTabSwitchCount = 0;
+  quizLastSwitchAtMs = 0;
+  quizAutoSubmitted = false;
+
+  const baseOrder = appData.questions.map((_, i) => i);
+  quizDisplayOrder = appData.config.quizShuffleQuestions ? shuffleArrayInPlace([...baseOrder]) : baseOrder;
+
+  quizChoiceOrderMap = {};
+  const choiceKeys = ['ก', 'ข', 'ค', 'ง'];
+  appData.questions.forEach((qObj, qIdx) => {
+    const opts = Array.isArray(qObj.options) ? qObj.options : [];
+    const validIdx = choiceKeys.map((_, idx) => idx).filter(idx => Boolean((opts[idx] || '').trim()) || idx < 2);
+    quizChoiceOrderMap[qIdx] = appData.config.quizShuffleChoices ? shuffleArrayInPlace([...validIdx]) : validIdx;
+  });
+
+  const limitMin = Number(appData.config.quizTimeLimitMinutes) || 0;
+  const detectTab = Boolean(appData.config.quizDetectTabSwitch);
+  const bar = document.getElementById('quizExamMonitorBar');
+  const timerWrap = document.getElementById('quizTimerWrap');
+  const tabWrap = document.getElementById('quizTabSwitchWrap');
+  const tabBadge = document.getElementById('quizTabSwitchBadge');
+  const timerDisp = document.getElementById('quizTimerDisplay');
+
+  if (bar) bar.classList.toggle('hidden', !(limitMin > 0 || detectTab));
+  if (timerWrap) timerWrap.classList.toggle('hidden', !(limitMin > 0));
+  if (tabWrap) tabWrap.classList.toggle('hidden', !detectTab);
+  if (tabBadge) tabBadge.textContent = '0 ครั้ง';
+
+  if (limitMin > 0) {
+    const endAtMs = quizStartedAtMs + (limitMin * 60 * 1000);
+    const updateClock = () => {
+      const remainSec = Math.max(0, Math.ceil((endAtMs - Date.now()) / 1000));
+      const mm = String(Math.floor(remainSec / 60)).padStart(2, '0');
+      const ss = String(remainSec % 60).padStart(2, '0');
+      if (timerDisp) {
+        timerDisp.textContent = `${mm}:${ss}`;
+        timerDisp.classList.toggle('text-rose-600', remainSec <= 60);
+      }
+      if (remainSec <= 0 && !quizAutoSubmitted) {
+        quizAutoSubmitted = true;
+        stopQuizExamMonitor();
+        showToast('หมดเวลาทำข้อสอบแล้ว! ระบบกำลังส่งคำตอบอัตโนมัติ', true);
+        submitForm(true);
+      }
+    };
+    updateClock();
+    quizTimerInterval = setInterval(updateClock, 1000);
+  }
+}
+
+function stopQuizExamMonitor() {
+  if (quizTimerInterval) {
+    clearInterval(quizTimerInterval);
+    quizTimerInterval = null;
+  }
+  const bar = document.getElementById('quizExamMonitorBar');
+  if (bar) bar.classList.add('hidden');
+}
+
+function handleQuizTabSwitchEvent() {
+  const sType = appData?.config?.sessionType || 'who_is_it';
+  if (sType !== 'quiz' || !appData?.config?.quizDetectTabSwitch) return;
+  const step2 = document.getElementById('step2');
+  if (!step2 || step2.classList.contains('hidden')) return;
+  if (quizAutoSubmitted) return;
+
+  const now = Date.now();
+  if (now - quizLastSwitchAtMs < 1500) return;
+  quizLastSwitchAtMs = now;
+  quizTabSwitchCount += 1;
+
+  const tabBadge = document.getElementById('quizTabSwitchBadge');
+  if (tabBadge) tabBadge.textContent = `${quizTabSwitchCount} ครั้ง`;
+
+  const maxAllowed = Number(appData.config.quizMaxTabSwitches) || 0;
+  if (maxAllowed > 0 && quizTabSwitchCount >= maxAllowed) {
+    quizAutoSubmitted = true;
+    stopQuizExamMonitor();
+    showToast(`สลับหน้าจอครบ ${maxAllowed} ครั้ง ระบบส่งข้อสอบอัตโนมัติทันที`, true);
+    submitForm(true);
+  } else {
+    showToast(`⚠️ ตรวจพบการสลับหน้าจอ (${quizTabSwitchCount} ครั้ง${maxAllowed > 0 ? ` / สูงสุด ${maxAllowed}` : ''})`, true);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) handleQuizTabSwitchEvent();
+});
+window.addEventListener('blur', () => {
+  handleQuizTabSwitchEvent();
+});
+
+function triggerSubmitWebhook(sType, payload, score, maxScore) {
+  try {
+    const url = String(appData.config.webhookUrl || '').trim();
+    if (!url) return;
+    const title = appData.config.siteTitle || `รอบที่ #${activeSessionId}`;
+    const sender = payload.full_name || 'ผู้ตอบแบบสอบถาม';
+    const room = payload.classroom ? ` (${payload.classroom})` : '';
+    let scoreLine = '';
+    if (sType === 'quiz' && score !== null && maxScore !== null) {
+      scoreLine = `
+🎯 คะแนน: ${score} / ${maxScore}`;
+      if (payload.tab_switch_count > 0) {
+        scoreLine += ` • ⚠️ สลับหน้าจอ ${payload.tab_switch_count} ครั้ง`;
+      }
+    }
+    const textMsg = `📩 มีคำตอบใหม่เข้าสู่ระบบ
+📌 รอบ: ${title}
+👤 ผู้ส่ง: ${sender}${room}${scoreLine}`;
+    let bodyPayload = { content: textMsg, text: textMsg, message: textMsg };
+    if (url.includes('discord.com/api/webhooks') || url.includes('discordapp.com/api/webhooks')) {
+      bodyPayload = { content: textMsg };
+    } else if (url.includes('api.telegram.org/bot')) {
+      bodyPayload = { text: textMsg };
+    }
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyPayload)
+    }).catch(() => {});
+  } catch (_) {}
 }
