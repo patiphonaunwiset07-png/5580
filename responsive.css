@@ -130,17 +130,17 @@
 }
 
 
-/* ================= เกียรติบัตร A4 แนวนอน ระดับมืออาชีพ (v51) ================= */
+/* ================= เกียรติบัตร A4 แนวนอน ลวดลายทางการ (v52) ================= */
 .cert-sheet {
   position: relative;
   width: 100%;
   aspect-ratio: 297 / 210;
-  background: linear-gradient(135deg, #fffdf7 0%, #ffffff 48%, #f8fafc 100%);
+  background: linear-gradient(135deg, #fffdf6 0%, #ffffff 50%, #f8fafc 100%);
   color: #0f172a;
-  padding: 18px;
+  padding: 16px;
   box-sizing: border-box;
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
   overflow: hidden;
   -webkit-print-color-adjust: exact !important;
   print-color-adjust: exact !important;
@@ -150,18 +150,27 @@
 .cert-frame-outer {
   width: 100%;
   height: 100%;
-  border: 4px solid #b45309;
-  padding: 6px;
+  border: 4px solid #1e3a8a;
+  padding: 5px;
   box-sizing: border-box;
   position: relative;
   background: transparent;
 }
 
+.cert-frame-mid {
+  width: 100%;
+  height: 100%;
+  border: 2.5px solid #b45309;
+  padding: 4px;
+  box-sizing: border-box;
+  position: relative;
+}
+
 .cert-frame-inner {
   width: 100%;
   height: 100%;
-  border: 1.5px solid #d97706;
-  padding: 22px 36px;
+  border: 1px dashed #d97706;
+  padding: 20px 44px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -169,26 +178,45 @@
   justify-content: space-between;
   text-align: center;
   position: relative;
-  background: radial-gradient(circle at 50% 45%, rgba(254, 243, 199, 0.28) 0%, rgba(255, 255, 255, 0) 68%);
+  overflow: hidden;
 }
 
-.cert-corner {
+.cert-watermark {
   position: absolute;
-  width: 26px;
-  height: 26px;
-  border-color: #1e3a8a;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 340px;
+  height: 340px;
+  opacity: 0.08;
   pointer-events: none;
+  z-index: 0;
 }
-.cert-corner-tl { top: 8px; left: 8px; border-top: 3px solid #1e3a8a; border-left: 3px solid #1e3a8a; }
-.cert-corner-tr { top: 8px; right: 8px; border-top: 3px solid #1e3a8a; border-right: 3px solid #1e3a8a; }
-.cert-corner-bl { bottom: 8px; left: 8px; border-bottom: 3px solid #1e3a8a; border-left: 3px solid #1e3a8a; }
-.cert-corner-br { bottom: 8px; right: 8px; border-bottom: 3px solid #1e3a8a; border-right: 3px solid #1e3a8a; }
+
+.cert-corner-svg {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  pointer-events: none;
+  z-index: 1;
+}
+.cert-corner-tl { top: 4px; left: 4px; }
+.cert-corner-tr { top: 4px; right: 4px; transform: scaleX(-1); }
+.cert-corner-bl { bottom: 4px; left: 4px; transform: scaleY(-1); }
+.cert-corner-br { bottom: 4px; right: 4px; transform: scale(-1, -1); }
+
+.cert-header-block,
+.cert-body-block,
+.cert-footer-row {
+  position: relative;
+  z-index: 2;
+}
 
 .cert-header-block {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .cert-school-name {
@@ -198,31 +226,57 @@
   letter-spacing: 0.02em;
 }
 
+.cert-main-heading {
+  font-size: 24px;
+  font-weight: 700;
+  color: #b45309;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+}
+
+.cert-kicker-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.cert-kicker-line {
+  width: 56px;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, #d97706, transparent);
+}
+
 .cert-kicker {
   font-size: 12px;
   font-weight: 600;
-  color: #b45309;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  margin-top: 2px;
+  color: #92400e;
+  letter-spacing: 0.1em;
 }
 
 .cert-body-block {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  max-width: 90%;
+  max-width: 88%;
 }
 
 .cert-student-name {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
   color: #1e3a8a;
   line-height: 1.25;
-  padding: 2px 12px;
+  padding: 2px 14px;
   word-break: break-word;
+}
+
+.cert-name-divider {
+  width: 240px;
+  height: 14px;
+  margin-top: -2px;
 }
 
 .cert-student-sub {
@@ -232,20 +286,33 @@
 }
 
 .cert-award-pill {
-  display: inline-block;
-  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 19px;
   font-weight: 700;
   color: #92400e;
   background: linear-gradient(90deg, #fef3c7 0%, #fde68a 50%, #fef3c7 100%);
-  border: 1.5px solid #f59e0b;
-  padding: 7px 28px;
+  border: 1.5px solid #d97706;
+  padding: 6px 26px;
   border-radius: 9999px;
   margin-top: 2px;
+  box-shadow: 0 2px 6px rgba(180, 83, 9, 0.12);
 }
 
 .cert-meta-line {
   font-size: 12px;
-  color: #64748b;
+  color: #475569;
+  margin-top: 3px;
+}
+
+.cert-footer-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: relative;
+  min-height: 76px;
   margin-top: 4px;
 }
 
@@ -253,12 +320,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-top: 6px;
+}
+
+.cert-seal-wrap {
+  position: absolute;
+  left: 26px;
+  bottom: 2px;
+  width: 84px;
+  height: 92px;
+  pointer-events: none;
 }
 
 .cert-sig-line {
-  width: 210px;
-  border-bottom: 1.2px solid #475569;
+  width: 220px;
+  border-bottom: 1.2px solid #334155;
   margin-bottom: 5px;
 }
 
@@ -295,7 +370,7 @@
     height: 210mm !important;
     aspect-ratio: auto !important;
     margin: 0 !important;
-    padding: 10mm !important;
+    padding: 9mm !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     page-break-after: always !important;
@@ -308,12 +383,29 @@
     break-after: auto !important;
   }
   body.printing-certs .cert-frame-inner {
-    padding: 12mm 18mm !important;
+    padding: 10mm 16mm !important;
+  }
+  body.printing-certs .cert-corner-svg {
+    width: 24mm !important;
+    height: 24mm !important;
+  }
+  body.printing-certs .cert-watermark {
+    width: 105mm !important;
+    height: 105mm !important;
+  }
+  body.printing-certs .cert-seal-wrap {
+    width: 26mm !important;
+    height: 28mm !important;
+    left: 10mm !important;
+    bottom: 2mm !important;
+  }
+  body.printing-certs .cert-main-heading {
+    font-size: 24pt !important;
   }
   body.printing-certs .cert-student-name {
-    font-size: 30pt !important;
+    font-size: 28pt !important;
   }
   body.printing-certs .cert-award-pill {
-    font-size: 18pt !important;
+    font-size: 17pt !important;
   }
 }

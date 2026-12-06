@@ -747,10 +747,29 @@ function switchTab(tab) {
 
 async function loadDashboard(isRealtime = false) {
   try {
+    const fetchAllSessionRows = async (table, orderCol, ascending = true) => {
+      const rows = [];
+      const pageSize = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await db
+          .from(table)
+          .select('*')
+          .eq('session_id', activeAdminSessionId)
+          .order(orderCol, { ascending })
+          .range(from, from + pageSize - 1);
+        if (error) return { data: rows, error };
+        if (data && data.length > 0) rows.push(...data);
+        if (!data || data.length < pageSize) break;
+        from += pageSize;
+      }
+      return { data: rows, error: null };
+    };
+
     const [stRes, qRes, respRes, sessRes] = await Promise.all([
-      db.from('students').select('*').eq('session_id', activeAdminSessionId).order('id', { ascending: true }),
+      fetchAllSessionRows('students', 'id', true),
       db.from('questions').select('*').eq('session_id', activeAdminSessionId).order('sort_order', { ascending: true }),
-      db.from('responses').select('*').eq('session_id', activeAdminSessionId).order('created_at', { ascending: false }),
+      fetchAllSessionRows('responses', 'created_at', false),
       db.from('survey_sessions').select('*').eq('id', activeAdminSessionId).maybeSingle()
     ]);
 
@@ -1047,7 +1066,7 @@ function renderCertificatesTab(topByQuestion) {
   container.innerHTML = topByQuestion.map((item, idx) => {
     const hasWinner = item.score > 0 && item.winnerObjs.length > 0;
     const displayNames = hasWinner
-      ? item.winnerObjs.map(w => w.student ? `${w.student.full_name} (${w.nickname})` : w.nickname).join(', ')
+      ? item.winnerObjs.map(w => (() => { const st = resolveStudentObjForCert(w); return st ? `${formatFullName(st)} (${w.nickname})` : w.nickname; })()).join(', ')
       : 'ยังไม่มีคะแนนโหวต';
 
     return `
@@ -1233,10 +1252,115 @@ function resetCertBuilderAll() {
 
 let currentCertSheetsHtml = '';
 
+function resolveStudentObjForCert(winnerObj) {
+  if (winnerObj?.student && winnerObj.student.full_name) return winnerObj.student;
+  const key = String(winnerObj?.nickname || '').trim();
+  if (!key) return null;
+  const keyClean = key.replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '').trim();
+
+  const pools = [
+    dashboardCache?.students || [],
+    dashboardCache?.allStudents || [],
+    typeof masterRosterCache !== 'undefined' ? masterRosterCache : []
+  ];
+
+  for (const pool of pools) {
+    // 1. ตรงกับชื่อเล่น, ชื่อเต็ม, หรือชื่อต้นแบบเป๊ะๆ
+    let found = pool.find(s => {
+      const nick = String(s.nickname || '').trim();
+      const fn = String(s.full_name || '').trim();
+      const fullWithPrefix = formatFullName(s);
+      const shortFirst = fn.replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '').trim().split(/\s+/)[0];
+      return nick === key || fn === key || fullWithPrefix === key || shortFirst === key || shortFirst === keyClean;
+    });
+    if (found) return found;
+
+    // 2. ชื่อจริงขึ้นต้นด้วยคำที่โหวต (กรณีโหวตเฉพาะชื่อจริงโดยไม่มีนามสกุล)
+    found = pool.find(s => {
+      const fnClean = String(s.full_name || '').replace(/^(นางสาว|นาย|น\.ส\.|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง)\s*/g, '').trim();
+      return keyClean && (fnClean === keyClean || fnClean.startsWith(keyClean + ' '));
+    });
+    if (found) return found;
+  }
+  return null;
+}
+
+function getCertificateRecipientDisplay(winnerObj) {
+  const st = resolveStudentObjForCert(winnerObj);
+  if (st) {
+    const formatted = formatFullName(st);
+    const roomParts = [];
+    if (st.classroom) roomParts.push(`ชั้น ${st.classroom}`);
+    if (st.no) roomParts.push(`เลขที่ ${st.no}`);
+    return {
+      fullName: formatted || winnerObj.nickname,
+      roomText: roomParts.join(' • ')
+    };
+  }
+  return {
+    fullName: winnerObj?.nickname || '-',
+    roomText: ''
+  };
+}
+
+const CERT_CORNER_ORNAMENT_SVG = `
+  <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full">
+    <path d="M6 94 L6 16 Q6 6 16 6 L94 6" stroke="#b45309" stroke-width="3.5" fill="none"/>
+    <path d="M15 80 L15 22 Q15 15 22 15 L80 15" stroke="#1e3a8a" stroke-width="1.8" fill="none"/>
+    <path d="M16 16 C32 16 40 24 44 38 C30 34 22 26 16 16 Z" fill="#d97706" fill-opacity="0.85"/>
+    <path d="M26 26 C38 22 50 22 60 15 C48 14 36 16 26 26 Z" fill="#1e3a8a" fill-opacity="0.8"/>
+    <path d="M26 26 C22 38 22 50 15 60 C14 48 16 36 26 26 Z" fill="#1e3a8a" fill-opacity="0.8"/>
+    <circle cx="16" cy="16" r="5" fill="#f59e0b" stroke="#1e3a8a" stroke-width="1.5"/>
+    <circle cx="48" cy="15" r="2.2" fill="#d97706"/>
+    <circle cx="15" cy="48" r="2.2" fill="#d97706"/>
+  </svg>
+`;
+
+const CERT_WATERMARK_SVG = `
+  <svg viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full">
+    <circle cx="120" cy="120" r="108" stroke="#b45309" stroke-width="2" stroke-dasharray="6 6"/>
+    <circle cx="120" cy="120" r="92" stroke="#1e3a8a" stroke-width="2.5"/>
+    <circle cx="120" cy="120" r="72" stroke="#d97706" stroke-width="1.5"/>
+    <polygon points="120,26 138,88 202,88 150,126 170,188 120,150 70,188 90,126 38,88 102,88" fill="#d97706" fill-opacity="0.45" stroke="#b45309" stroke-width="2"/>
+    <circle cx="120" cy="120" r="28" fill="#1e3a8a" fill-opacity="0.25"/>
+  </svg>
+`;
+
+const CERT_DEFAULT_CREST_SVG = `
+  <svg viewBox="0 0 80 80" width="58" height="58" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin:0 auto;">
+    <path d="M28 46 L20 74 L32 67 L38 75 L40 50 Z" fill="#1e3a8a"/>
+    <path d="M52 46 L60 74 L48 67 L42 75 L40 50 Z" fill="#1d4ed8"/>
+    <circle cx="40" cy="30" r="22" fill="#f59e0b" stroke="#b45309" stroke-width="2.5"/>
+    <circle cx="40" cy="30" r="16.5" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+    <polygon points="40,17 44,26 53,27 46,33 48,42 40,37 32,42 34,33 27,27 36,26" fill="#d97706"/>
+  </svg>
+`;
+
+const CERT_NAME_DIVIDER_SVG = `
+  <svg viewBox="0 0 280 18" fill="none" xmlns="http://www.w3.org/2000/svg" class="cert-name-divider">
+    <line x1="10" y1="9" x2="115" y2="9" stroke="#d97706" stroke-width="1.4"/>
+    <line x1="165" y1="9" x2="270" y2="9" stroke="#d97706" stroke-width="1.4"/>
+    <polygon points="140,2 148,9 140,16 132,9" fill="#1e3a8a"/>
+    <circle cx="123" cy="9" r="2.5" fill="#f59e0b"/>
+    <circle cx="157" cy="9" r="2.5" fill="#f59e0b"/>
+  </svg>
+`;
+
+const CERT_GOLD_SEAL_SVG = `
+  <svg viewBox="0 0 110 120" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-full">
+    <path d="M38 74 L28 114 L44 104 L52 115 L55 78 Z" fill="#1e3a8a"/>
+    <path d="M72 74 L82 114 L66 104 L58 115 L55 78 Z" fill="#1d4ed8"/>
+    <circle cx="55" cy="48" r="36" fill="#d97706" stroke="#92400e" stroke-width="2" stroke-dasharray="5 3"/>
+    <circle cx="55" cy="48" r="30" fill="#fbbf24" stroke="#b45309" stroke-width="2"/>
+    <circle cx="55" cy="48" r="23" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+    <polygon points="55,31 60,42 72,43 63,51 66,63 55,56 44,63 47,51 38,43 50,42" fill="#b45309"/>
+  </svg>
+`;
+
 function buildSingleCertificateHtml(recipientName, roomText, awardTitle, questionText, score, cfg, signer, signerTitle, schoolName, todayStr) {
   const logoHtml = cfg.logoDataUrl
     ? `<img src="${escapeHtml(cfg.logoDataUrl)}" alt="โลโก้โรงเรียน" style="height:${cfg.logoSize || 76}px; max-width:220px; object-fit:contain; margin:0 auto;" />`
-    : `<div style="font-size:44px; line-height:1;">🏅</div>`;
+    : CERT_DEFAULT_CREST_SVG;
 
   const schoolHtml = schoolName
     ? `<div class="cert-school-name">${escapeHtml(schoolName)}</div>`
@@ -1257,31 +1381,43 @@ function buildSingleCertificateHtml(recipientName, roomText, awardTitle, questio
   return `
     <div class="cert-sheet">
       <div class="cert-frame-outer">
-        <div class="cert-frame-inner">
-          <div class="cert-corner cert-corner-tl"></div>
-          <div class="cert-corner cert-corner-tr"></div>
-          <div class="cert-corner cert-corner-bl"></div>
-          <div class="cert-corner cert-corner-br"></div>
+        <div class="cert-frame-mid">
+          <div class="cert-frame-inner">
+            <div class="cert-watermark">${CERT_WATERMARK_SVG}</div>
+            <div class="cert-corner-svg cert-corner-tl">${CERT_CORNER_ORNAMENT_SVG}</div>
+            <div class="cert-corner-svg cert-corner-tr">${CERT_CORNER_ORNAMENT_SVG}</div>
+            <div class="cert-corner-svg cert-corner-bl">${CERT_CORNER_ORNAMENT_SVG}</div>
+            <div class="cert-corner-svg cert-corner-br">${CERT_CORNER_ORNAMENT_SVG}</div>
 
-          <div class="cert-header-block">
-            ${logoHtml}
-            ${schoolHtml}
-            <div class="cert-kicker">เกียรติบัตรฉบับนี้ให้ไว้เพื่อแสดงว่า</div>
-          </div>
+            <div class="cert-header-block">
+              ${logoHtml}
+              ${schoolHtml}
+              <div class="cert-main-heading">เกียรติบัตร</div>
+              <div class="cert-kicker-wrap">
+                <span class="cert-kicker-line"></span>
+                <span class="cert-kicker">ขอมอบเกียรติบัตรฉบับนี้เพื่อแสดงว่า</span>
+                <span class="cert-kicker-line"></span>
+              </div>
+            </div>
 
-          <div class="cert-body-block">
-            <div class="cert-student-name">${escapeHtml(recipientName)}</div>
-            ${roomHtml}
-            <div style="font-size:14px; color:#334155;">ได้รับคัดเลือกจากการประเมินเพื่อนร่วมชั้นเรียน ในหัวข้อ</div>
-            <div class="cert-award-pill">${escapeHtml(awardTitle)}</div>
-            <div class="cert-meta-line">จากรายการ "${escapeHtml(questionText)}" (ได้รับ ${score} คะแนนโหวต) • ให้ไว้ ณ วันที่ ${escapeHtml(todayStr)}</div>
-          </div>
+            <div class="cert-body-block">
+              <div class="cert-student-name">${escapeHtml(recipientName)}</div>
+              ${CERT_NAME_DIVIDER_SVG}
+              ${roomHtml}
+              <div style="font-size:13.5px; color:#334155;">ได้รับคัดเลือกจากการประเมินเพื่อนร่วมชั้นเรียน ในหัวข้อ</div>
+              <div class="cert-award-pill"><span>✦</span><span>${escapeHtml(awardTitle)}</span><span>✦</span></div>
+              <div class="cert-meta-line">จากรายการ "${escapeHtml(questionText)}" (ได้รับ ${score} คะแนนโหวต) • ให้ไว้ ณ วันที่ ${escapeHtml(todayStr)}</div>
+            </div>
 
-          <div class="cert-footer-block">
-            ${sigHtml}
-            <div class="cert-sig-line"></div>
-            <div class="cert-signer-name">(${escapeHtml(signer)})</div>
-            ${signerTitleHtml}
+            <div class="cert-footer-row">
+              <div class="cert-seal-wrap">${CERT_GOLD_SEAL_SVG}</div>
+              <div class="cert-footer-block">
+                ${sigHtml}
+                <div class="cert-sig-line"></div>
+                <div class="cert-signer-name">(${escapeHtml(signer)})</div>
+                ${signerTitleHtml}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1300,15 +1436,11 @@ function renderCertModalSheets(items, modalTitle) {
   items.forEach(item => {
     if (!item || !item.score || !item.winnerObjs || item.winnerObjs.length === 0) return;
     item.winnerObjs.forEach(w => {
-      const recipientName = w.student ? formatFullName(w.student) : w.nickname;
-      const roomParts = [];
-      if (w.student?.classroom) roomParts.push(`ชั้น ${w.student.classroom}`);
-      if (w.student?.no) roomParts.push(`เลขที่ ${w.student.no}`);
-      const roomText = roomParts.join(' • ');
+      const info = getCertificateRecipientDisplay(w);
       sheets.push(
         buildSingleCertificateHtml(
-          recipientName,
-          roomText,
+          info.fullName,
+          info.roomText,
           item.badgeTitle,
           item.question,
           item.score,
@@ -1329,7 +1461,7 @@ function renderCertModalSheets(items, modalTitle) {
 
   currentCertSheetsHtml = sheets.join('');
   document.getElementById('certModalTitle').textContent = `${modalTitle} • ทั้งหมด ${sheets.length} แผ่น`;
-  document.getElementById('certModalSubtitle').textContent = `แยก 1 แผ่นต่อ 1 คนอัตโนมัติ (ขนาด A4 แนวนอน • แนะนำติ๊ก "กราฟิกพื้นหลัง" ตอนพิมพ์/บันทึก PDF)`;
+  document.getElementById('certModalSubtitle').textContent = `แยก 1 แผ่นต่อ 1 คนอัตโนมัติ (แสดงคำนำหน้า-ชื่อ-นามสกุล • ขนาด A4 แนวนอน)`;
   document.getElementById('certPrintArea').innerHTML = currentCertSheetsHtml;
   document.getElementById('certModal').classList.remove('hidden');
 }

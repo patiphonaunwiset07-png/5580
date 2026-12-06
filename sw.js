@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v51-certificate-pro';
+const CACHE_NAME = 'who-is-it-v52-certificate-ornate';
 const ASSETS = [
   './',
   './index.html',
