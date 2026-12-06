@@ -3837,10 +3837,11 @@ function isAllowedMasterPullRoom(roomName) {
 function renderMasterPullOptions() {
   const metaEl = document.getElementById('masterPullMetaText');
   const sel = document.getElementById('masterPullRoomSelect');
+  const isSuper = currentAdminRole === 'super_admin';
   const roomCounts = {};
   masterRosterCache.forEach(s => {
     const r = (s.classroom || 'ทั่วไป').trim();
-    if (!isAllowedMasterPullRoom(r)) return;
+    if (!isSuper && !isAllowedMasterPullRoom(r)) return;
     roomCounts[r] = (roomCounts[r] || 0) + 1;
   });
   const rooms = Object.keys(roomCounts).sort(compareClassrooms);
@@ -3851,6 +3852,8 @@ function renderMasterPullOptions() {
       metaEl.textContent = 'ยังไม่มีรายชื่อในคลังกลาง (ให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์รายชื่อในแท็บ "คลังรายชื่อกลาง" ก่อน)';
     } else if (rooms.length === 0) {
       metaEl.textContent = 'ไม่พบห้องเรียนระดับ ม.ต้น - ปวช. ในคลังกลาง';
+    } else if (isSuper) {
+      metaEl.textContent = `ผู้ดูแลระบบสูงสุด: เลือกดึงได้ทั้งแบบรายห้องหรือทั้งหมดทุกห้องในทีเดียว (${rooms.length} ห้องเรียน • ${allowedTotal} คน)`;
     } else {
       metaEl.textContent = `เลือกดึงได้เฉพาะรายห้อง (ม.ต้น - ปวช.): พร้อมใช้งาน ${rooms.length} ห้องเรียน (${allowedTotal} คน)`;
     }
@@ -3858,9 +3861,13 @@ function renderMasterPullOptions() {
 
   if (sel) {
     const prevVal = sel.value || '';
-    sel.innerHTML = `<option value="">-- กรุณาเลือกห้องเรียน (ม.ต้น - ปวช.)</option>` +
+    const allOptHtml = (isSuper && allowedTotal > 0)
+      ? `<option value="ALL">🌟 ดึงนักเรียนทั้งหมดทุกห้อง (${allowedTotal} คน) [Super Admin]</option>`
+      : '';
+    sel.innerHTML = `<option value="">-- กรุณาเลือกห้องเรียน${isSuper ? ' หรือทั้งหมดทุกห้อง' : ' (ม.ต้น - ปวช.)'}</option>` +
+      allOptHtml +
       rooms.map(r => `<option value="${escapeHtml(r)}">ห้อง ${escapeHtml(r)} (${roomCounts[r]} คน)</option>`).join('');
-    sel.value = rooms.includes(prevVal) ? prevVal : '';
+    sel.value = (prevVal === 'ALL' && isSuper) || rooms.includes(prevVal) ? prevVal : '';
   }
 }
 
@@ -3868,25 +3875,36 @@ async function pullFromMasterRosterToSession() {
   if (!masterRosterCache.length) {
     return showToast('ยังไม่มีรายชื่อในคลังกลาง กรุณาให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์ก่อน', true);
   }
+  const isSuper = currentAdminRole === 'super_admin';
   const room = (document.getElementById('masterPullRoomSelect')?.value || '').trim();
   const mode = document.getElementById('masterPullModeSelect')?.value || 'append';
   const btn = document.getElementById('pullMasterRosterBtn');
 
-  if (!room || room === 'ALL') {
+  if (!room) {
+    return showToast('กรุณาเลือกห้องเรียนที่ต้องการดึงรายชื่อ', true);
+  }
+  if (room === 'ALL' && !isSuper) {
     return showToast('กรุณาเลือกห้องเรียนที่ต้องการดึงรายชื่อ (ไม่อนุญาตให้ดึงทุกห้องในคลังกลางพร้อมกัน)', true);
   }
-  if (!isAllowedMasterPullRoom(room)) {
+  if (room !== 'ALL' && !isSuper && !isAllowedMasterPullRoom(room)) {
     return showToast('อนุญาตให้ดึงเฉพาะห้องเรียนระดับ ม.ต้น - ปวช. เท่านั้น', true);
   }
 
-  const sourceList = masterRosterCache.filter(s => (s.classroom || 'ทั่วไป').trim() === room);
+  const sourceList = room === 'ALL'
+    ? masterRosterCache
+    : masterRosterCache.filter(s => (s.classroom || 'ทั่วไป').trim() === room);
 
   if (!sourceList.length) {
     return showToast('ไม่พบรายชื่อนักเรียนในห้องที่เลือก', true);
   }
 
-  if (mode === 'replace' && !confirm(`ยืนยันแทนที่รายชื่อเดิมทั้งหมดในรอบนี้ด้วยรายชื่อจากคลังกลาง (${sourceList.length} คน)?`)) {
-    return;
+  if (mode === 'replace') {
+    const msg = room === 'ALL'
+      ? `⚠️ ยืนยันแทนที่รายชื่อเดิมทั้งหมดในรอบนี้ด้วยนักเรียนทั้งหมดทุกห้องจากคลังกลาง (${sourceList.length} คน)?`
+      : `ยืนยันแทนที่รายชื่อเดิมทั้งหมดในรอบนี้ด้วยรายชื่อห้อง ${room} จากคลังกลาง (${sourceList.length} คน)?`;
+    if (!confirm(msg)) return;
+  } else if (room === 'ALL') {
+    if (!confirm(`ยืนยันดึงรายชื่อนักเรียนทั้งหมดทุกห้องจากคลังกลาง (${sourceList.length} คน) เข้ารอบนี้?`)) return;
   }
 
   try {
@@ -3900,24 +3918,42 @@ async function pullFromMasterRosterToSession() {
       if (delErr) throw delErr;
     }
 
-    const payload = sourceList.map(s => ({
-      session_id: activeAdminSessionId,
-      master_student_id: s.id,
-      classroom: s.classroom || 'ทั่วไป',
-      no: String(s.no || ''),
-      student_code: String(s.student_code || ''),
-      prefix: s.prefix || '',
-      full_name: s.full_name,
-      nickname: s.nickname || '',
-      avatar_url: s.avatar_url || '',
-      pin: String(s.default_pin || '').trim() || String(Math.floor(1000 + Math.random() * 9000))
-    }));
+    // กรองชื่อซ้ำในชุดข้อมูลเดียวกันก่อนส่ง (ป้องกัน error onConflict ซ้ำภายใน batch)
+    const dedupMap = new Map();
+    sourceList.forEach(s => {
+      const cls = (s.classroom || 'ทั่วไป').trim();
+      const fn = (s.full_name || '').trim();
+      if (!fn) return;
+      const key = `${cls}::${fn}`;
+      if (!dedupMap.has(key)) {
+        dedupMap.set(key, {
+          session_id: activeAdminSessionId,
+          master_student_id: s.id,
+          classroom: cls,
+          no: String(s.no || ''),
+          student_code: String(s.student_code || ''),
+          prefix: s.prefix || '',
+          full_name: fn,
+          nickname: s.nickname || '',
+          avatar_url: s.avatar_url || '',
+          pin: String(s.default_pin || '').trim() || String(Math.floor(1000 + Math.random() * 9000))
+        });
+      }
+    });
+    const payload = Array.from(dedupMap.values());
 
-    const { error: upErr } = await db
-      .from('students')
-      .upsert(payload, { onConflict: 'session_id,classroom,full_name', ignoreDuplicates: mode === 'append' });
-
-    if (upErr) throw upErr;
+    // แบ่งส่งทีละ 250 คน เพื่อให้ดึงนักเรียนพันกว่าคนได้ลื่นไม่ติด timeout
+    const chunkSize = 250;
+    for (let i = 0; i < payload.length; i += chunkSize) {
+      const chunk = payload.slice(i, i + chunkSize);
+      if (btn && payload.length > chunkSize) {
+        btn.textContent = `กำลังดึงรายชื่อ... (${Math.min(i + chunk.length, payload.length)}/${payload.length})`;
+      }
+      const { error: upErr } = await db
+        .from('students')
+        .upsert(chunk, { onConflict: 'session_id,classroom,full_name', ignoreDuplicates: mode === 'append' });
+      if (upErr) throw upErr;
+    }
 
     showToast(`ดึงรายชื่อจากคลังกลางเข้ารอบนี้เรียบร้อย (${payload.length} คน)`);
     await loadDashboard();

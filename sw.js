@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v78-select-delete-and-room-picker';
+const CACHE_NAME = 'who-is-it-v79-superadmin-pull-all';
 const ASSETS = [
   './',
   './index.html',
