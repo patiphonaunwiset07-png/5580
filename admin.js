@@ -3543,15 +3543,15 @@ function renderMasterPullOptions() {
     if (masterRosterCache.length === 0) {
       metaEl.textContent = 'ยังไม่มีรายชื่อในคลังกลาง (ให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์รายชื่อในแท็บ "คลังรายชื่อกลาง" ก่อน)';
     } else if (rooms.length === 0) {
-      metaEl.textContent = 'ไม่พบห้องเรียนระดับ ม.1 - ปวช. ในคลังกลาง';
+      metaEl.textContent = 'ไม่พบห้องเรียนระดับ ม.ต้น - ปวช. ในคลังกลาง';
     } else {
-      metaEl.textContent = `เลือกดึงได้เฉพาะรายห้อง (ม.1 - ปวช.): พร้อมใช้งาน ${rooms.length} ห้องเรียน (${allowedTotal} คน)`;
+      metaEl.textContent = `เลือกดึงได้เฉพาะรายห้อง (ม.ต้น - ปวช.): พร้อมใช้งาน ${rooms.length} ห้องเรียน (${allowedTotal} คน)`;
     }
   }
 
   if (sel) {
     const prevVal = sel.value || '';
-    sel.innerHTML = `<option value="">-- กรุณาเลือกห้องเรียน (ม.1 - ปวช.) --</option>` +
+    sel.innerHTML = `<option value="">-- กรุณาเลือกห้องเรียน (ม.ต้น - ปวช.)</option>` +
       rooms.map(r => `<option value="${escapeHtml(r)}">ห้อง ${escapeHtml(r)} (${roomCounts[r]} คน)</option>`).join('');
     sel.value = rooms.includes(prevVal) ? prevVal : '';
   }
@@ -3569,7 +3569,7 @@ async function pullFromMasterRosterToSession() {
     return showToast('กรุณาเลือกห้องเรียนที่ต้องการดึงรายชื่อ (ไม่อนุญาตให้ดึงทุกห้องในคลังกลางพร้อมกัน)', true);
   }
   if (!isAllowedMasterPullRoom(room)) {
-    return showToast('อนุญาตให้ดึงเฉพาะห้องเรียนระดับ ม.1 - ปวช. เท่านั้น', true);
+    return showToast('อนุญาตให้ดึงเฉพาะห้องเรียนระดับ ม.ต้น - ปวช. เท่านั้น', true);
   }
 
   const sourceList = masterRosterCache.filter(s => (s.classroom || 'ทั่วไป').trim() === room);

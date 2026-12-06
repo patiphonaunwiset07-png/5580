@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v54-room-only-pull';
+const CACHE_NAME = 'who-is-it-v55-room-label';
 const ASSETS = [
   './',
   './index.html',
