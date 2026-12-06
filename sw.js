@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v43-main-rear-camera';
+const CACHE_NAME = 'who-is-it-v44-presets-and-chart-png';
 const ASSETS = [
   './',
   './index.html',

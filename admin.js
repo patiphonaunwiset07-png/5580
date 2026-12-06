@@ -2413,3 +2413,91 @@ function escapeHtml(str) {
 function escapeJs(str) {
   return String(str).replace(/'/g, "\\'");
 }
+
+
+const QUESTION_PRESET_THEMES = {
+  friendly: [
+    { title: 'ใครเอ่ยสร้างเสียงหัวเราะให้ห้องได้ตลอด', badge_title: 'ขวัญใจสายฮาประจำห้อง' },
+    { title: 'ใครเอ่ยเป็นเพื่อนซี้สายลุยไปไหนไปกัน', badge_title: 'เพื่อนซี้สายลุยดีเด่น' },
+    { title: 'ใครเอ่ยมีมุกเด็ดคำคมโดนใจที่สุด', badge_title: 'เจ้าพ่อ/เจ้าแม่มุกเด็ด' },
+    { title: 'ใครเอ่ยชวนเพื่อนกินเก่งที่สุดในห้อง', badge_title: 'สายกินตัวจริงเสียงจริง' },
+    { title: 'ใครเอ่ยมีสไตล์การแต่งตัวโดดเด่นสะดุดตา', badge_title: 'แฟชันไอคอนประจำห้อง' }
+  ],
+  virtue: [
+    { title: 'ใครเอ่ยชอบช่วยเหลือเพื่อนเมื่อมีปัญหา', badge_title: 'ผู้มีจิตอาสาและมีน้ำใจ' },
+    { title: 'ใครเอ่ยมีความรับผิดชอบต่องานที่ได้รับมอบหมาย', badge_title: 'ผู้มีความรับผิดชอบยอดเยี่ยม' },
+    { title: 'ใครเอ่ยพูดจาสุภาพและให้เกียรติผู้อื่นเสมอ', badge_title: 'ผู้มีมารยาทและวาจาสุภาพ' },
+    { title: 'ใครเอ่ยตรงต่อเวลาและรักษาคำพูด', badge_title: 'ผู้มีวินัยและตรงต่อเวลา' },
+    { title: 'ใครเอ่ยช่วยดูแลความเรียบร้อยของห้องเรียน', badge_title: 'ผู้พิทักษ์ความเรียบร้อย' }
+  ],
+  guidance: [
+    { title: 'ใครเอ่ยมีความเป็นผู้นำและกล้าแสดงออก', badge_title: 'ผู้นำรุ่นใหม่ไฟแรง' },
+    { title: 'ใครเอ่ยทำงานร่วมกับผู้อื่นได้ดีและรับฟังความคิดเห็น', badge_title: 'นักทำงานเป็นทีมยอดเยี่ยม' },
+    { title: 'ใครเอ่ยมีความคิดสร้างสรรค์และไอเดียใหม่ๆ', badge_title: 'นักคิดสร้างสรรค์ดีเด่น' },
+    { title: 'ใครเอ่ยตั้งใจเรียนและใฝ่รู้ใฝ่เรียน', badge_title: 'ผู้ใฝ่เรียนรู้ยอดเยี่ยม' },
+    { title: 'ใครเอ่ยเป็นที่พึ่งทางใจและรับฟังเพื่อนได้ดี', badge_title: 'ผู้รับฟังและให้กำลังใจดีเด่น' }
+  ]
+};
+
+async function applyQuestionPreset(mode = 'append') {
+  const key = document.getElementById('questionPresetSelect')?.value || 'friendly';
+  const presetList = QUESTION_PRESET_THEMES[key] || QUESTION_PRESET_THEMES.friendly;
+  const sessId = activeAdminSessionId || 1;
+
+  const isReplace = mode === 'replace';
+  const msg = isReplace
+    ? `ยืนยันแทนที่ชุดคำถามเดิมของรอบนี้ด้วยชุดสำเร็จรูป (${presetList.length} ข้อ)?`
+    : `ยืนยันเพิ่มคำถามชุดสำเร็จรูปต่อท้ายอีก ${presetList.length} ข้อ?`;
+  if (!confirm(msg)) return;
+
+  try {
+    if (isReplace) {
+      const { error: delErr } = await db.from('questions').delete().eq('session_id', sessId);
+      if (delErr) throw delErr;
+    }
+
+    const existingCount = isReplace ? 0 : (dashboardCache?.questions?.length || 0);
+    const rows = presetList.map((item, idx) => ({
+      session_id: sessId,
+      sort_order: existingCount + idx + 1,
+      title: `${existingCount + idx + 1}. ${item.title}`,
+      badge_title: item.badge_title,
+      is_active: true
+    }));
+
+    const { error: insErr } = await db.from('questions').insert(rows);
+    if (insErr) throw insErr;
+
+    showToast(isReplace ? 'แทนที่ชุดคำถามสำเร็จรูปเรียบร้อยแล้ว' : `เพิ่มคำถามสำเร็จรูป ${rows.length} ข้อเรียบร้อยแล้ว`);
+    if (typeof loadDashboard === 'function') await loadDashboard();
+  } catch (err) {
+    showToast('นำเข้าชุดคำถามไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+function downloadChartPng() {
+  const canvas = document.getElementById('votesChart');
+  if (!canvas) return showToast('ไม่พบกราฟสำหรับบันทึกภาพ', true);
+
+  try {
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = canvas.width;
+    tmpCanvas.height = canvas.height;
+    const ctx = tmpCanvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, tmpCanvas.width, tmpCanvas.height);
+    ctx.drawImage(canvas, 0, 0);
+
+    const dataUrl = tmpCanvas.toDataURL('image/png', 1.0);
+    const a = document.createElement('a');
+    const sessId = activeAdminSessionId || 1;
+    a.href = dataUrl;
+    a.download = `who-is-it-chart-session-${sessId}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('บันทึกภาพกราฟ (PNG) เรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('บันทึกภาพกราฟไม่สำเร็จ: ' + err.message, true);
+  }
+}
