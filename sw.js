@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v70-cert-mode-sync';
+const CACHE_NAME = 'who-is-it-v71-cert-open-fix';
 const ASSETS = [
   './',
   './index.html',

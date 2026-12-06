@@ -1592,6 +1592,31 @@ function openCertModal(qIdx) {
 }
 
 function openAllCertsModal() {
+  const sType = getActiveSessionType();
+  if (sType === 'satisfaction') {
+    return openCustomSatisfactionCert();
+  }
+  if (sType === 'quiz') {
+    const respondents = dashboardCache?.responses || [];
+    if (!respondents.length) return showToast('ยังไม่มีผู้ส่งคำตอบแบบทดสอบในรอบนี้', true);
+    const maxTotal = (dashboardCache?.activeQuestions || []).reduce((s, q) => s + (Number(q.points) || 1), 0);
+    const items = respondents.map(r => {
+      let sc = 0;
+      (dashboardCache?.activeQuestions || []).forEach((qObj, qIdx) => {
+        const ans = Array.isArray(r.answers) ? String(r.answers[qIdx] || '').trim() : '';
+        const corr = String(qObj.correct_answer || '').trim();
+        if (corr && ans === corr) sc += (Number(qObj.points) || 1);
+      });
+      return {
+        badgeTitle: 'ผู้ผ่านการทำแบบทดสอบ',
+        question: `${r.classroom ? r.classroom + ' • ' : ''}คะแนน ${sc}/${maxTotal}`,
+        winnerObjs: [{ nickname: formatFullName(r), student: r }],
+        score: sc
+      };
+    });
+    return renderCertModalSheets(items, '🏅 ใบประกาศผลสอบทั้งหมด');
+  }
+
   const items = (dashboardCache?.topByQuestion || []).filter(it => it.score > 0 && it.winnerObjs.length > 0);
   if (!items.length) return showToast('ยังไม่มีคะแนนโหวตสำหรับออกเกียรติบัตร', true);
   renderCertModalSheets(items, '🏆 เกียรติบัตรทุกด้าน');
