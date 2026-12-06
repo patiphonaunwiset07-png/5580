@@ -809,9 +809,19 @@ async function loadDashboard(isRealtime = false) {
     };
 
     const sessBannerTitle = document.getElementById('settingsSessionLabel');
+    const modeLabelTh = settings.session_type === 'quiz' ? 'แบบทดสอบ' : settings.session_type === 'satisfaction' ? 'แบบประเมิน' : 'ใครเอ่ย';
+    const seqNum = typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(activeAdminSessionId) : activeAdminSessionId;
+    const scopeLabelText = `รอบที่ #${seqNum} [${modeLabelTh}] • ${settings.site_title}`;
     if (sessBannerTitle) {
-      const seqNum = typeof getDisplaySessionNum === 'function' ? getDisplaySessionNum(activeAdminSessionId) : activeAdminSessionId;
-      sessBannerTitle.textContent = `รอบที่ #${seqNum} • ${settings.site_title}`;
+      sessBannerTitle.textContent = scopeLabelText;
+    }
+    const antispamScopeLbl = document.getElementById('settingsAntispamScopeLabel');
+    if (antispamScopeLbl) antispamScopeLbl.textContent = `คุมเฉพาะ ${scopeLabelText}`;
+    const antispamScopeDesc = document.getElementById('settingsAntispamScopeDesc');
+    if (antispamScopeDesc) {
+      antispamScopeDesc.textContent = settings.session_type === 'satisfaction'
+        ? `รอบนี้เป็นโหมด "แบบประเมิน" — การตั้งค่านี้คุมเฉพาะรอบนี้เท่านั้น`
+        : `ปัจจุบันรอบนี้เป็นโหมด "${modeLabelTh}" — ตัวเลือกในกล่องนี้จะทำงานเมื่อรอบเป็นโหมด "แบบประเมิน"`;
     }
     const useNickname = settings.use_nickname !== false;
 

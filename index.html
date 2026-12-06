@@ -236,6 +236,11 @@
           </div>
         </div>
         <div id="satDeviceLockedAlert" class="hidden text-xs px-3 py-2.5 rounded-xl border font-semibold bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200"></div>
+        <div id="satOpenPopupTriggerWrap" class="hidden pt-1">
+          <button type="button" onclick="openSatVerifyPopup(false)" class="w-full py-2 px-3 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-200 text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition">
+            🎟️ กรอกรหัสคูปอง / PIN ยืนยันสิทธิ์
+          </button>
+        </div>
       </div>
 
       <div class="card-surface rounded-xl p-2.5 border flex items-center gap-2">
@@ -340,13 +345,14 @@
   </div>
 
   <!-- Modal: ป๊อปอัปยืนยันสิทธิ์ก่อนส่งแบบประเมิน (PIN / Coupon) -->
-  <div id="satVerifyPopupModal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeSatVerifyModal()">
+  <div id="satVerifyPopupModal" class="hidden fixed inset-0 bg-black/65 z-[9999] flex items-center justify-center p-4" onclick="if(event.target===this) closeSatVerifyModal()">
     <div class="card-surface rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-indigo-200 dark:border-indigo-800">
       <div class="px-5 py-3.5 bg-indigo-600 text-white flex items-center justify-between">
         <h3 class="font-bold text-sm sm:text-base">🎟️ ยืนยันสิทธิ์ก่อนส่งแบบประเมิน</h3>
         <button type="button" onclick="closeSatVerifyModal()" class="text-white/80 hover:text-white text-2xl leading-none">&times;</button>
       </div>
       <div class="p-5 space-y-4">
+        <div id="satPopupSessionBadge" class="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"></div>
         <p id="satPopupDesc" class="text-xs text-slate-600 dark:text-slate-300">
           กรอกข้อมูลยืนยันสิทธิ์ด้านล่างแล้วกดยืนยันเพื่อส่งแบบประเมิน (ไม่ผูกชื่อผู้ตอบกับคำตอบ)
         </p>

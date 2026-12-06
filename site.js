@@ -2305,14 +2305,22 @@ function getSatCouponInputValue() {
   return vPop || vTop;
 }
 
-function openSatVerifyPopup() {
+function openSatVerifyPopup(autoSubmitAfter = true) {
   const modal = document.getElementById('satVerifyPopupModal');
   if (!modal) return;
   const needPin = Boolean(appData.config.satRequirePin);
   const needCoup = Boolean(appData.config.satRequireCoupon);
+  if (!needPin && !needCoup) {
+    return showToast('รอบนี้ไม่ได้เปิดใช้งานรหัสคูปองหรือ PIN', true);
+  }
+  const sBadge = document.getElementById('satPopupSessionBadge');
+  if (sBadge) {
+    const titleStr = (appData.config.siteTitle || '').trim();
+    sBadge.textContent = titleStr ? `คุมเฉพาะรอบนี้: ${titleStr}` : `คุมเฉพาะรอบที่ #${activeSessionId}`;
+  }
   document.getElementById('satPopupPinWrap')?.classList.toggle('hidden', !needPin);
   document.getElementById('satPopupCouponWrap')?.classList.toggle('hidden', !needCoup);
-  satPopupAutoSubmitPending = true;
+  satPopupAutoSubmitPending = Boolean(autoSubmitAfter);
   modal.classList.remove('hidden');
   setTimeout(() => {
     if (needCoup) {
@@ -2361,6 +2369,8 @@ function syncSatAntiSpamUI() {
   if (verifyBox) verifyBox.classList.toggle('hidden', !hasVerify);
   if (pinWrap) pinWrap.classList.toggle('hidden', !needPin);
   if (coupWrap) coupWrap.classList.toggle('hidden', !needCoup);
+  const triggerWrap = document.getElementById('satOpenPopupTriggerWrap');
+  if (triggerWrap) triggerWrap.classList.toggle('hidden', !hasVerify);
 
   const isLocked = Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
   if (lockAlert) {

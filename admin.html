@@ -840,10 +840,10 @@
       <div id="tab_settings" class="hidden space-y-4">
         <div class="px-4 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-semibold text-indigo-800 dark:text-indigo-200">
-            ⚙️ การตั้งค่านี้แยกเฉพาะของ: <span id="settingsSessionLabel" class="underline">รอบที่ #1</span>
+            ⚙️ การตั้งค่านี้คุมเฉพาะรอบ: <span id="settingsSessionLabel" class="underline">รอบที่ #1</span>
           </span>
           <span class="text-[11px] text-indigo-600 dark:text-indigo-300">
-            บันทึกที่นี่จะมีผลเฉพาะรอบนี้และครูเจ้าของรอบนี้เท่านั้น ไม่กระทบกับรอบอื่น
+            ทุกเมนูการตั้งค่าเหมือนกัน แต่แยกอิสระต่อรอบ (บันทึกแล้วมีผลเฉพาะรอบนี้ ไม่ปนกับรอบอื่น)
           </span>
         </div>
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4 text-xs sm:text-sm">
@@ -961,8 +961,8 @@
           <hr class="dark:border-slate-700" />
           <div class="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/25 p-4 space-y-3">
             <div>
-              <div class="font-bold text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm">🛡️ ระบบป้องกันการส่งซ้ำ / ปั่นยอด (เฉพาะโหมดแบบประเมินความพึงพอใจ)</div>
-              <div class="text-[11px] text-slate-500 dark:text-slate-400">เลือกเปิดใช้งานได้หลายวิธีร่วมกันตามระดับความเข้มงวดที่ต้องการ</div>
+              <div class="font-bold text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm">🛡️ ระบบป้องกันการส่งซ้ำ / ปั่นยอด — <span id="settingsAntispamScopeLabel" class="underline">คุมเฉพาะรอบนี้</span></div>
+              <div id="settingsAntispamScopeDesc" class="text-[11px] text-slate-500 dark:text-slate-400">ทำงานเมื่อรอบนี้เป็นโหมด "แบบประเมินความพึงพอใจ" • แยกค่าตามแต่ละรอบ</div>
             </div>
 
             <label class="flex items-center justify-between cursor-pointer">

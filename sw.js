@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v85-verify-popup-modal';
+const CACHE_NAME = 'who-is-it-v87-per-session-scope-and-popup-fix';
 const ASSETS = [
   './',
   './index.html',
