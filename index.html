@@ -275,7 +275,7 @@
   <div id="myStatsModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeMyStatsModal()">
     <div class="card-surface rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl border">
       <div class="px-5 py-3.5 border-b dark:border-slate-700 flex items-center justify-between">
-        <h3 class="font-bold text-base">🏅 ตรวจสอบจุดเด่นของฉัน (ผลโหวตจากเพื่อน)</h3>
+        <h3 id="myStatsModalTitle" class="font-bold text-base">🏅 ตรวจสอบจุดเด่นของฉัน (ผลโหวตจากเพื่อน)</h3>
         <button onclick="closeMyStatsModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
       </div>
       <div class="p-5 overflow-y-auto space-y-4">
@@ -285,7 +285,7 @@
           </select>
           <input id="myStatsPinInput" type="password" inputmode="numeric" placeholder="รหัส PIN (ถ้าเปิดใช้งาน)" class="rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs sm:text-sm bg-white dark:bg-slate-800 outline-none" />
         </div>
-        <button onclick="loadMyStats()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl text-xs sm:text-sm font-semibold">
+        <button id="myStatsSubmitBtn" onclick="loadMyStats()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl text-xs sm:text-sm font-semibold">
           ดูผลคะแนนของฉัน
         </button>
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v64-session-type-fix';
+const CACHE_NAME = 'who-is-it-v65-separate-my-stats';
 const ASSETS = [
   './',
   './index.html',

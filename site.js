@@ -1167,9 +1167,27 @@ function populateMyStatsStudents(preserveSelection = false) {
 }
 
 function openMyStatsModal() {
-  if (appData.config.allowMyStats === false) {
+  const sType = appData.config.sessionType || 'who_is_it';
+  if (sType !== 'who_is_it' && appData.config.showQuizResult === false && sType === 'quiz') {
     return showToast('ครูยังไม่เปิดให้ดูผลคะแนนในขณะนี้', true);
   }
+  if (sType === 'who_is_it' && appData.config.allowMyStats === false) {
+    return showToast('ครูยังไม่เปิดให้ดูผลคะแนนในขณะนี้', true);
+  }
+
+  const titleEl = document.getElementById('myStatsModalTitle');
+  const btnEl = document.getElementById('myStatsSubmitBtn');
+  if (sType === 'quiz') {
+    if (titleEl) titleEl.textContent = '📝 ตรวจสอบคะแนนแบบทดสอบของฉัน';
+    if (btnEl) btnEl.textContent = 'ดูคะแนนสอบของฉัน';
+  } else if (sType === 'satisfaction') {
+    if (titleEl) titleEl.textContent = '⭐ ตรวจสอบคำตอบแบบประเมินของฉัน';
+    if (btnEl) btnEl.textContent = 'ดูคำตอบประเมินของฉัน';
+  } else {
+    if (titleEl) titleEl.textContent = '🏅 ตรวจสอบจุดเด่นของฉัน (ผลโหวตจากเพื่อน)';
+    if (btnEl) btnEl.textContent = 'ดูผลคะแนนของฉัน';
+  }
+
   document.getElementById('myStatsPinInput').classList.toggle('hidden', !appData.config.requireStudentPin);
   document.getElementById('myStatsModal').classList.remove('hidden');
 }
@@ -1212,9 +1230,81 @@ async function loadMyStats(silent = false) {
   const shortReal = getShortRealName(st.fullName);
   const matchNames = new Set([targetLabel, shortReal, st.nickname].filter(Boolean));
 
+  const sType = appData.config.sessionType || 'who_is_it';
+  const chartWrap = document.getElementById('myRadarChart')?.closest('.h-64, .relative, div') || null;
+
+  if (sType === 'quiz' || sType === 'satisfaction') {
+    const { data: myRespData, error } = await db
+      .from('responses')
+      .select('answers, created_at')
+      .eq('session_id', activeSessionId)
+      .eq('full_name', st.fullName)
+      .order('id', { ascending: false })
+      .limit(1);
+
+    if (error) {
+      if (!silent) showToast('โหลดข้อมูลไม่สำเร็จ: ' + error.message, true);
+      return;
+    }
+
+    const latestResp = (myRespData && myRespData[0]) || null;
+    const ansArr = Array.isArray(latestResp?.answers) ? latestResp.answers : [];
+    document.getElementById('myStatsResultBox').classList.remove('hidden');
+    if (chartWrap) chartWrap.classList.add('hidden');
+
+    if (sType === 'quiz') {
+      let gotScore = 0;
+      let fullScore = 0;
+      const rowsHtml = appData.questions.map((q, i) => {
+        const pts = Number(q.points) || 1;
+        fullScore += pts;
+        const picked = String(ansArr[i] || '').trim();
+        const corr = String(q.correctAnswer || '').trim();
+        const ok = corr && picked === corr;
+        if (ok) gotScore += pts;
+        return `
+          <div class="flex justify-between items-center bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-lg gap-2">
+            <span class="text-xs">${escapeHtml(q.title)}</span>
+            <span class="font-bold shrink-0 text-xs ${ok ? 'text-emerald-600' : 'text-rose-600'}">
+              ${latestResp ? (ok ? `✓ ตอบ ${escapeHtml(picked)} (+${pts})` : `✕ ตอบ ${escapeHtml(picked || '-')} (เฉลย ${escapeHtml(corr || '-')})`) : 'ยังไม่ส่ง'}
+            </span>
+          </div>
+        `;
+      }).join('');
+      const pct = fullScore > 0 ? Math.round((gotScore / fullScore) * 100) : 0;
+      document.getElementById('myTotalVotes').textContent = latestResp ? `${gotScore} / ${fullScore} คะแนน` : 'ยังไม่ส่งข้อสอบ';
+      document.getElementById('myTopTrait').textContent = latestResp ? `คิดเป็น ${pct}% (${pct >= 50 ? 'ผ่านเกณฑ์' : 'ไม่ผ่านเกณฑ์'})` : 'กรุณาทำแบบทดสอบและกดส่งก่อน';
+      document.getElementById('myBreakdownList').innerHTML = rowsHtml;
+    } else {
+      const ratingVals = [];
+      const rowsHtml = appData.questions.map((q, i) => {
+        const picked = String(ansArr[i] || '').trim();
+        const isComment = (q.questionType || 'rating') === 'comment';
+        const num = Number(picked);
+        if (!isComment && num >= 1 && num <= 5) ratingVals.push(num);
+        return `
+          <div class="flex justify-between items-center bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-lg gap-2">
+            <span class="text-xs">${escapeHtml(q.title)}</span>
+            <span class="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 text-xs">
+              ${latestResp ? (isComment ? (picked || '-') : (picked ? `${picked} / 5 คะแนน` : '-')) : 'ยังไม่ประเมิน'}
+            </span>
+          </div>
+        `;
+      }).join('');
+      const avgVal = ratingVals.length > 0 ? (ratingVals.reduce((a, b) => a + b, 0) / ratingVals.length).toFixed(2) : '0.00';
+      document.getElementById('myTotalVotes').textContent = latestResp ? `เฉลี่ย ${avgVal} / 5.00` : 'ยังไม่ส่งประเมิน';
+      document.getElementById('myTopTrait').textContent = latestResp ? `ประเมินครบ ${ratingVals.length} ด้าน` : 'กรุณาส่งแบบประเมินก่อน';
+      document.getElementById('myBreakdownList').innerHTML = rowsHtml;
+    }
+    return;
+  }
+
+  if (chartWrap) chartWrap.classList.remove('hidden');
+
   const { data: respData, error } = await db
     .from('responses')
     .select('answers')
+    .eq('session_id', activeSessionId)
     .eq('classroom', st.classroom);
 
   if (error) {
