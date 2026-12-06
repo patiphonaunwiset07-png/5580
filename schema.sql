@@ -699,3 +699,45 @@ create policy "Authenticated create session fallback" on public.survey_sessions
   with check (auth.uid() is not null);
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- รองรับ 4 ระดับสิทธิ์ในตาราง user_roles และฟังก์ชัน is_active_staff() (v98)
+-- ==============================================================================
+do $$
+declare
+  c record;
+begin
+  for c in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.user_roles'::regclass
+      and contype = 'c'
+  loop
+    execute format('alter table public.user_roles drop constraint if exists %I', c.conname);
+  end loop;
+end $$;
+
+alter table public.user_roles
+  add constraint user_roles_role_check
+  check (role in ('super_admin', 'staff_admin', 'teacher', 'viewer'));
+
+create or replace function public.is_active_staff()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.user_roles
+    where user_id = auth.uid()
+      and role in ('super_admin', 'staff_admin', 'teacher', 'viewer')
+      and is_active = true
+  );
+$$;
+
+grant execute on function public.is_super_admin() to authenticated;
+grant execute on function public.is_active_staff() to authenticated;
+
+notify pgrst, 'reload schema';

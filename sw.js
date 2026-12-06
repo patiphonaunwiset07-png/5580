@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v97-fast-nonblocking-init';
+const CACHE_NAME = 'who-is-it-v98-four-roles-db-constraint';
 const ASSETS = [
   './',
   './index.html',
