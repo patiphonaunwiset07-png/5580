@@ -151,11 +151,28 @@ function buildOmrSheetSvg(options) {
   // เส้นกรอบบางเชื่อมพื้นที่ด้านใน (เว้นระยะห่างจากมาร์กดำเพื่อให้กล้องจับมาร์กชัด)
   svg += `<rect x="102" y="102" width="796" height="1210" fill="none" stroke="#cbd5e1" stroke-width="1.5" rx="8"/>`;
 
+  const sType = dashboardCache?.settings?.session_type || 'who_is_it';
+  const sheetHeading = sType === 'quiz'
+    ? 'ใบฝนคำตอบ "แบบทดสอบ" (OMR)'
+    : sType === 'satisfaction'
+      ? 'ใบฝนคำตอบ "แบบประเมิน" (OMR)'
+      : 'ใบฝนคำตอบ "ใครเอ่ย" (OMR)';
+  const defaultTitle = sType === 'quiz'
+    ? 'แบบทดสอบออนไลน์'
+    : sType === 'satisfaction'
+      ? 'แบบประเมินความพึงพอใจ'
+      : 'แบบสอบถามใครเอ่ย';
+  const ruleNoteText = sType === 'quiz'
+    ? '(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกคำตอบที่ถูกที่สุดเพียง 1 ตัวเลือก/ข้อ)'
+    : sType === 'satisfaction'
+      ? '(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อ)'
+      : `(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกได้สูงสุด ${maxSelect} คน/ข้อ)`;
+
   // ส่วนหัวด้านซ้าย: ชื่อใบงาน + ชื่อผู้ตอบ
-  svg += `<text x="120" y="136" font-family="Prompt, sans-serif" font-size="24" font-weight="700" fill="#0f172a">ใบฝนคำตอบ "ใครเอ่ย" (OMR)</text>`;
-  svg += `<text x="120" y="162" font-family="Prompt, sans-serif" font-size="14" font-weight="600" fill="#334155">${escapeHtml(sessionTitle || 'แบบสอบถามใครเอ่ย')} • ห้อง ${escapeHtml(classroom)}</text>`;
+  svg += `<text x="120" y="136" font-family="Prompt, sans-serif" font-size="24" font-weight="700" fill="#0f172a">${escapeHtml(sheetHeading)}</text>`;
+  svg += `<text x="120" y="162" font-family="Prompt, sans-serif" font-size="14" font-weight="600" fill="#334155">${escapeHtml(sessionTitle || defaultTitle)} • ห้อง ${escapeHtml(classroom)}</text>`;
   svg += `<text x="120" y="190" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">ชื่อ-สกุล: ${stName ? escapeHtml(stName) : '........................................................'}</text>`;
-  svg += `<text x="120" y="216" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">เลขที่: ${stNo > 0 ? escapeHtml(String(stNo)) : '........'}   <tspan fill="#475569" font-size="12">(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกได้สูงสุด ${maxSelect} คน/ข้อ)</tspan></text>`;
+  svg += `<text x="120" y="216" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">เลขที่: ${stNo > 0 ? escapeHtml(String(stNo)) : '........'}   <tspan fill="#475569" font-size="12">${escapeHtml(ruleNoteText)}</tspan></text>`;
 
   // ส่วนหัวด้านขวา: กล่องฝนเลขที่ผู้ตอบ (หลักสิบ 0-5, หลักหน่วย 0-9)
   svg += `<rect x="524" y="114" width="358" height="98" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" rx="6"/>`;
@@ -260,7 +277,8 @@ function renderOmrPrintPreview() {
 
   const maxNo = omrGetMaxNo(roomStudents);
   const maxSelect = dashboardCache?.settings?.max_select || 3;
-  const sessionTitle = dashboardCache?.settings?.title || 'แบบสอบถามใครเอ่ย';
+  const curSType = dashboardCache?.settings?.session_type || 'who_is_it';
+  const sessionTitle = dashboardCache?.settings?.title || (curSType === 'quiz' ? 'แบบทดสอบออนไลน์' : curSType === 'satisfaction' ? 'แบบประเมินความพึงพอใจ' : 'แบบสอบถามใครเอ่ย');
   const sampleStudent = mode === 'per_student' ? roomStudents[0] : null;
   const qUsed = Math.min(activeQuestions.length, OMR_MAX_QUESTIONS);
 
