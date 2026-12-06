@@ -1066,6 +1066,21 @@ async function openQrScannerModal() {
   await startQrCameraStream();
 }
 
+async function pickMainRearCameraDeviceId() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return null;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const backCams = devices.filter(d => d.kind === 'videoinput' && /back|rear|environment|กล้องหลัง/i.test(d.label || ''));
+    if (!backCams.length) return null;
+    const nonUltraWide = backCams.filter(d => !/ultra|wide\s*angle|0\.5|0\.6|macro|tele/i.test(d.label || ''));
+    const pool = nonUltraWide.length ? nonUltraWide : backCams;
+    const exactMain = pool.find(d => /main|primary|wide|กล้องหลัก|1x/i.test(d.label || ''));
+    return (exactMain || pool[0]).deviceId || null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function startQrCameraStream() {
   stopQrCameraStream(false);
   const video = document.getElementById('qrCameraVideo');
@@ -1075,15 +1090,43 @@ async function startQrCameraStream() {
     return;
   }
   try {
+    let videoConstraint = { facingMode: { ideal: qrCameraFacingMode } };
+    if (qrCameraFacingMode === 'environment') {
+      const mainCamId = await pickMainRearCameraDeviceId();
+      if (mainCamId) {
+        videoConstraint = { deviceId: { exact: mainCamId } };
+      }
+    }
     qrScannerStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: qrCameraFacingMode } },
+      video: videoConstraint,
       audio: false
     });
+    const track = qrScannerStream.getVideoTracks()[0];
+    if (track && typeof track.getCapabilities === 'function') {
+      const caps = track.getCapabilities();
+      if (caps.zoom && typeof track.applyConstraints === 'function') {
+        const targetZoom = Math.min(caps.zoom.max || 1, Math.max(caps.zoom.min || 1, 1));
+        await track.applyConstraints({ advanced: [{ zoom: targetZoom }] }).catch(() => {});
+      }
+    }
     video.srcObject = qrScannerStream;
     await video.play();
     if (statusEl) statusEl.textContent = 'นำ QR Code ให้อยู่ในกรอบกล้อง';
     qrScannerRafId = requestAnimationFrame(scanQrFrameLoop);
   } catch (err) {
+    if (qrCameraFacingMode === 'environment') {
+      try {
+        qrScannerStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = qrScannerStream;
+        await video.play();
+        if (statusEl) statusEl.textContent = 'นำ QR Code ให้อยู่ในกรอบกล้อง';
+        qrScannerRafId = requestAnimationFrame(scanQrFrameLoop);
+        return;
+      } catch (_) {}
+    }
     if (statusEl) statusEl.textContent = 'ไม่สามารถเปิดกล้องได้: ' + (err.message || 'กรุณาอนุญาตสิทธิ์กล้อง');
   }
 }
