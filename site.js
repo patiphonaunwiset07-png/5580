@@ -1049,3 +1049,162 @@ function escapeHtml(str) {
 function escapeJs(str) {
   return String(str).replace(/'/g, "\\'");
 }
+
+
+let qrScannerStream = null;
+let qrScannerRafId = null;
+let qrCameraFacingMode = 'environment';
+let qrScanHandled = false;
+
+async function openQrScannerModal() {
+  const modal = document.getElementById('qrScannerModal');
+  const statusEl = document.getElementById('qrScannerStatus');
+  if (!modal) return;
+  qrScanHandled = false;
+  modal.classList.remove('hidden');
+  if (statusEl) statusEl.textContent = 'กำลังขอสิทธิ์เปิดกล้อง...';
+  await startQrCameraStream();
+}
+
+async function startQrCameraStream() {
+  stopQrCameraStream(false);
+  const video = document.getElementById('qrCameraVideo');
+  const statusEl = document.getElementById('qrScannerStatus');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !video) {
+    if (statusEl) statusEl.textContent = 'อุปกรณ์นี้ไม่รองรับการเปิดกล้องผ่านเบราว์เซอร์';
+    return;
+  }
+  try {
+    qrScannerStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: qrCameraFacingMode } },
+      audio: false
+    });
+    video.srcObject = qrScannerStream;
+    await video.play();
+    if (statusEl) statusEl.textContent = 'นำ QR Code ให้อยู่ในกรอบกล้อง';
+    qrScannerRafId = requestAnimationFrame(scanQrFrameLoop);
+  } catch (err) {
+    if (statusEl) statusEl.textContent = 'ไม่สามารถเปิดกล้องได้: ' + (err.message || 'กรุณาอนุญาตสิทธิ์กล้อง');
+  }
+}
+
+function stopQrCameraStream(hideModal = true) {
+  if (qrScannerRafId) {
+    cancelAnimationFrame(qrScannerRafId);
+    qrScannerRafId = null;
+  }
+  if (qrScannerStream) {
+    qrScannerStream.getTracks().forEach(t => t.stop());
+    qrScannerStream = null;
+  }
+  const video = document.getElementById('qrCameraVideo');
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+  }
+  if (hideModal) {
+    document.getElementById('qrScannerModal')?.classList.add('hidden');
+  }
+}
+
+function closeQrScannerModal() {
+  stopQrCameraStream(true);
+}
+
+async function switchQrCameraFacing() {
+  qrCameraFacingMode = (qrCameraFacingMode === 'environment') ? 'user' : 'environment';
+  const statusEl = document.getElementById('qrScannerStatus');
+  if (statusEl) statusEl.textContent = 'กำลังสลับกล้อง...';
+  await startQrCameraStream();
+}
+
+function scanQrFrameLoop() {
+  if (qrScanHandled) return;
+  const video = document.getElementById('qrCameraVideo');
+  const canvas = document.getElementById('qrCameraCanvas');
+  if (!video || !canvas || video.readyState < 2 || typeof window.jsQR !== 'function') {
+    qrScannerRafId = requestAnimationFrame(scanQrFrameLoop);
+    return;
+  }
+  const w = video.videoWidth || 640;
+  const h = video.videoHeight || 480;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(video, 0, 0, w, h);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const code = window.jsQR(imgData.data, w, h, { inversionAttempts: 'dontInvert' });
+  if (code && code.data && String(code.data).trim()) {
+    qrScanHandled = true;
+    handleScannedQrPayload(String(code.data).trim());
+    return;
+  }
+  qrScannerRafId = requestAnimationFrame(scanQrFrameLoop);
+}
+
+async function handleScannedQrPayload(rawValue) {
+  stopQrCameraStream(true);
+  try {
+    let parsedUrl = null;
+    try {
+      parsedUrl = new URL(rawValue, window.location.origin);
+    } catch (_) {
+      parsedUrl = null;
+    }
+
+    if (parsedUrl && parsedUrl.searchParams) {
+      const sessParam = parseInt(parsedUrl.searchParams.get('session') || '', 10);
+      const roomParam = (parsedUrl.searchParams.get('room') || '').trim().slice(0, 60);
+      const stParam = parseInt(parsedUrl.searchParams.get('st') || '', 10);
+
+      if (Number.isFinite(sessParam) && sessParam > 0 && sessParam !== Number(activeSessionId)) {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('session', String(sessParam));
+        if (roomParam) nextUrl.searchParams.set('room', roomParam);
+        else nextUrl.searchParams.delete('room');
+        if (Number.isFinite(stParam) && stParam > 0) nextUrl.searchParams.set('st', String(stParam));
+        else nextUrl.searchParams.delete('st');
+        window.location.href = nextUrl.toString();
+        return;
+      }
+
+      if (roomParam) {
+        lockedRoomFromUrl = roomParam;
+        setupClassroomDropdown();
+      }
+      if (Number.isFinite(stParam) && stParam > 0) {
+        preselectedStudentIdFromUrl = stParam;
+        applyPreselectedStudentFromQr();
+        return;
+      }
+      if (roomParam) {
+        showToast(`สแกน QR เข้าห้อง ${roomParam} เรียบร้อยแล้ว`);
+        return;
+      }
+    }
+
+    // กรณี QR เป็นรหัสห้องหรือชื่อนักเรียนโดยตรง
+    const matchedStudent = appData.allStudents.find(s =>
+      String(s.id) === rawValue ||
+      String(s.fullName || '').trim() === rawValue ||
+      getFullDisplayName(s) === rawValue
+    );
+    if (matchedStudent) {
+      preselectedStudentIdFromUrl = matchedStudent.id;
+      applyPreselectedStudentFromQr();
+      return;
+    }
+
+    const matchedRoom = appData.allStudents.find(s => String(s.classroom || '').trim() === rawValue);
+    if (matchedRoom) {
+      lockedRoomFromUrl = matchedRoom.classroom;
+      setupClassroomDropdown();
+      showToast(`สแกน QR เข้าห้อง ${matchedRoom.classroom} เรียบร้อยแล้ว`);
+      return;
+    }
+
+    showToast('สแกน QR สำเร็จ: ' + rawValue);
+  } catch (err) {
+    showToast('อ่านข้อมูล QR ไม่สำเร็จ: ' + err.message, true);
+  }
+}

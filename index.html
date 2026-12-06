@@ -92,9 +92,14 @@
 
     <!-- Step 1: เลือกห้อง -> เลือกชื่อ -> กรอกชื่อเล่น & PIN -->
     <section id="step1" class="hidden card-surface rounded-2xl shadow-sm p-6 border">
-      <div class="flex items-center justify-between mb-1">
+      <div class="flex items-center justify-between gap-2 mb-1">
         <h2 class="text-base font-semibold">ข้อมูลผู้ตอบแบบสอบถาม</h2>
-        <span id="liveStatusBadge" class="text-[11px] bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-medium"></span>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="openQrScannerModal()" class="text-xs px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-semibold transition">
+            📷 สแกน QR
+          </button>
+          <span id="liveStatusBadge" class="text-[11px] bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-medium"></span>
+        </div>
       </div>
       <p id="step1Hint" class="text-xs text-slate-500 dark:text-slate-400 mb-5">เลือกชื่อของคุณจากรายการ กรอกชื่อเล่น และรหัส PIN ประจำตัว</p>
 
@@ -228,6 +233,34 @@
     </div>
   </div>
 
+  
+  <!-- Modal สแกน QR Code ด้วยกล้อง -->
+  <div id="qrScannerModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="card-surface border rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-sm sm:text-base">📷 สแกน QR Code เพื่อเข้าใช้งาน</h3>
+        <button type="button" onclick="closeQrScannerModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg leading-none px-1">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">ส่องกล้องไปยัง QR Code ของรอบ/ห้อง หรือบัตรประจำตัวนักเรียนเพื่อเข้าใช้งานทันที</p>
+      <div class="relative rounded-xl overflow-hidden bg-black aspect-square flex items-center justify-center border border-slate-300 dark:border-slate-700">
+        <video id="qrCameraVideo" playsinline autoplay muted class="w-full h-full object-cover"></video>
+        <canvas id="qrCameraCanvas" class="hidden"></canvas>
+        <div id="qrScannerStatus" class="absolute bottom-2 inset-x-2 text-center text-[11px] bg-black/65 text-white px-2.5 py-1 rounded-lg">
+          กำลังเปิดกล้อง...
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="switchQrCameraFacing()" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          🔄 สลับกล้อง
+        </button>
+        <button type="button" onclick="closeQrScannerModal()" class="flex-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
+          ปิดกล้อง
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <script src="config.js"></script>
   <script src="site.js"></script>
 </body>

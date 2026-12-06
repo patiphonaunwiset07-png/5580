@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v40-balanced-a4-sheet';
+const CACHE_NAME = 'who-is-it-v42-qr-camera-scanner';
 const ASSETS = [
   './',
   './index.html',
