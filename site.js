@@ -768,6 +768,7 @@ async function startSurvey() {
         : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
           (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
 
+  document.getElementById('satisfactionRoomCard')?.classList.add('hidden');
   document.getElementById('backToStep1Btn')?.classList.remove('hidden');
   const submitBtnEl = document.getElementById('submitBtn');
   if (submitBtnEl) {
@@ -1051,6 +1052,20 @@ async function submitForm() {
   const isTextMode = sType === 'who_is_it' && Boolean(appData.config.allowTextAnswer);
   const isSingleChoiceMode = sType === 'satisfaction' || sType === 'quiz' || isTextMode;
 
+  let satChosenRoom = '';
+  if (sType === 'satisfaction') {
+    satChosenRoom = getSatisfactionSelectedRoom();
+    const hasRoomList = Array.isArray(appData.classrooms) && appData.classrooms.length > 0;
+    if (hasRoomList && !satChosenRoom) {
+      const card = document.getElementById('satisfactionRoomCard');
+      if (card) {
+        card.classList.add('ring-2', 'ring-rose-500');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return showToast('กรุณาเลือกชั้นเรียน / ห้องของคุณก่อนส่งแบบประเมิน', true);
+    }
+  }
+
   const missingIdx = answers.findIndex((a, idx) => {
     if (sType === 'satisfaction' && appData.questions[idx]?.questionType === 'comment') return false;
     return !isAnswerFilled(a);
@@ -1121,7 +1136,7 @@ async function submitForm() {
 
     const insertPayload = {
       session_id: activeSessionId,
-      classroom: sType === 'satisfaction' ? 'ไม่ระบุห้อง' : (selectedStudent?.classroom || ''),
+      classroom: sType === 'satisfaction' ? (satChosenRoom || 'ไม่ระบุห้อง') : (selectedStudent?.classroom || ''),
       no: sType === 'satisfaction' ? '' : (selectedStudent?.no || ''),
       prefix: '',
       full_name: sType === 'satisfaction' ? 'ผู้ประเมิน (ไม่ระบุชื่อ)' : (selectedStudent?.fullName || ''),
@@ -1863,14 +1878,89 @@ function applySatisfactionStep1UI() {
   }
 }
 
+function getSatisfactionSelectedRoom() {
+  const sel = document.getElementById('satClassroomSelect');
+  const txt = document.getElementById('satClassroomTextInput');
+  if (sel && !sel.classList.contains('hidden')) {
+    return (sel.value || '').trim();
+  }
+  if (txt && !txt.classList.contains('hidden')) {
+    return (txt.value || '').trim();
+  }
+  return (lockedRoomFromUrl || '').trim();
+}
+
+function onSatClassroomChange() {
+  const rm = getSatisfactionSelectedRoom();
+  const labelEl = document.getElementById('respondentLabel');
+  if (labelEl) {
+    labelEl.textContent = rm
+      ? `⭐ แบบประเมินความพึงพอใจ • ห้อง ${rm} (ไม่ระบุชื่อ)`
+      : '⭐ แบบประเมินความพึงพอใจ (ไม่ระบุชื่อ)';
+  }
+  const card = document.getElementById('satisfactionRoomCard');
+  if (card && rm) card.classList.remove('ring-2', 'ring-rose-500');
+}
+
+function setupSatisfactionRoomUI() {
+  const card = document.getElementById('satisfactionRoomCard');
+  const sel = document.getElementById('satClassroomSelect');
+  const txt = document.getElementById('satClassroomTextInput');
+  const lockNote = document.getElementById('satRoomLockNote');
+  if (!card || !sel || !txt) return;
+
+  card.classList.remove('hidden');
+  const rooms = Array.isArray(appData.classrooms) ? appData.classrooms : [];
+
+  if (rooms.length > 0) {
+    const prevVal = sel.value;
+    sel.classList.remove('hidden');
+    txt.classList.add('hidden');
+    sel.innerHTML = '<option value="">-- กรุณาเลือกชั้นเรียน / ห้อง --</option>' +
+      rooms.map(r => `<option value="${escapeHtmlAttr(r)}">${escapeHtml(r)}</option>`).join('');
+
+    if (lockedRoomFromUrl && rooms.includes(lockedRoomFromUrl)) {
+      sel.value = lockedRoomFromUrl;
+      sel.disabled = true;
+      if (lockNote) {
+        lockNote.textContent = `🔒 ล็อกห้อง ${lockedRoomFromUrl} อัตโนมัติจาก QR Code`;
+        lockNote.classList.remove('hidden');
+      }
+    } else if (rooms.length === 1) {
+      sel.value = rooms[0];
+      sel.disabled = false;
+      lockNote?.classList.add('hidden');
+    } else {
+      sel.disabled = false;
+      if (prevVal && rooms.includes(prevVal)) sel.value = prevVal;
+      lockNote?.classList.add('hidden');
+    }
+  } else {
+    sel.classList.add('hidden');
+    txt.classList.remove('hidden');
+    if (lockedRoomFromUrl) {
+      txt.value = lockedRoomFromUrl;
+      txt.readOnly = true;
+      if (lockNote) {
+        lockNote.textContent = `🔒 ล็อกห้อง ${lockedRoomFromUrl} อัตโนมัติจาก QR Code`;
+        lockNote.classList.remove('hidden');
+      }
+    } else {
+      txt.readOnly = false;
+      lockNote?.classList.add('hidden');
+    }
+  }
+  onSatClassroomChange();
+}
+
 function startSatisfactionDirect() {
   selectedStudent = null;
   userNickname = '';
-  document.getElementById('respondentLabel').textContent = '⭐ แบบประเมินความพึงพอใจ (ไม่ระบุชื่อ)';
   document.getElementById('ruleHint').textContent = 'เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ';
   document.getElementById('backToStep1Btn')?.classList.add('hidden');
   const submitBtnEl = document.getElementById('submitBtn');
   if (submitBtnEl) submitBtnEl.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+  setupSatisfactionRoomUI();
   renderQuestions();
   updateProgress();
   document.getElementById('step1').classList.add('hidden');

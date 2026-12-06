@@ -177,6 +177,18 @@
         </div>
       </div>
 
+      <div id="satisfactionRoomCard" class="hidden card-surface rounded-2xl shadow-sm p-4 border space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">🏫 เลือกชั้นเรียน / ห้องของคุณ <span class="text-rose-500">*</span></label>
+          <span class="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">ไม่ระบุชื่อผู้ตอบ</span>
+        </div>
+        <select id="satClassroomSelect" onchange="onSatClassroomChange()" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800">
+          <option value="">-- กรุณาเลือกชั้นเรียน / ห้อง --</option>
+        </select>
+        <input id="satClassroomTextInput" type="text" oninput="onSatClassroomChange()" placeholder="พิมพ์ชั้นเรียน / ห้อง (เช่น ม.3/2) หรือเว้นว่าง" class="hidden w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
+        <p id="satRoomLockNote" class="hidden text-[11px] text-indigo-600 dark:text-indigo-400 font-medium"></p>
+      </div>
+
       <div class="card-surface rounded-xl p-2.5 border flex items-center gap-2">
         <span class="text-slate-400 text-sm pl-1">🔍</span>
         <input id="searchNickInput" type="text" oninput="filterNicknames()" placeholder="พิมพ์ค้นหาชื่อเล่นเพื่อน..." class="w-full text-xs sm:text-sm outline-none bg-transparent" />
