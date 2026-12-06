@@ -1231,67 +1231,144 @@ function resetCertBuilderAll() {
   showToast('รีเซ็ตการตั้งค่าเกียรติบัตรเรียบร้อยแล้ว');
 }
 
-function openCertModal(qIdx) {
-  const item = dashboardCache.topByQuestion[qIdx];
-  if (!item || item.winnerObjs.length === 0) return;
+let currentCertSheetsHtml = '';
 
+function buildSingleCertificateHtml(recipientName, roomText, awardTitle, questionText, score, cfg, signer, signerTitle, schoolName, todayStr) {
+  const logoHtml = cfg.logoDataUrl
+    ? `<img src="${escapeHtml(cfg.logoDataUrl)}" alt="โลโก้โรงเรียน" style="height:${cfg.logoSize || 76}px; max-width:220px; object-fit:contain; margin:0 auto;" />`
+    : `<div style="font-size:44px; line-height:1;">🏅</div>`;
+
+  const schoolHtml = schoolName
+    ? `<div class="cert-school-name">${escapeHtml(schoolName)}</div>`
+    : '';
+
+  const roomHtml = roomText
+    ? `<div class="cert-student-sub">${escapeHtml(roomText)}</div>`
+    : '';
+
+  const sigHtml = cfg.sigDataUrl
+    ? `<img src="${escapeHtml(cfg.sigDataUrl)}" alt="ลายเซ็นผู้ลงนาม" style="height:${cfg.sigSize || 60}px; max-width:240px; object-fit:contain; margin:0 auto -8px auto; position:relative; z-index:2;" />`
+    : `<div style="height:24px;"></div>`;
+
+  const signerTitleHtml = signerTitle
+    ? `<div class="cert-signer-title">${escapeHtml(signerTitle)}</div>`
+    : '';
+
+  return `
+    <div class="cert-sheet">
+      <div class="cert-frame-outer">
+        <div class="cert-frame-inner">
+          <div class="cert-corner cert-corner-tl"></div>
+          <div class="cert-corner cert-corner-tr"></div>
+          <div class="cert-corner cert-corner-bl"></div>
+          <div class="cert-corner cert-corner-br"></div>
+
+          <div class="cert-header-block">
+            ${logoHtml}
+            ${schoolHtml}
+            <div class="cert-kicker">เกียรติบัตรฉบับนี้ให้ไว้เพื่อแสดงว่า</div>
+          </div>
+
+          <div class="cert-body-block">
+            <div class="cert-student-name">${escapeHtml(recipientName)}</div>
+            ${roomHtml}
+            <div style="font-size:14px; color:#334155;">ได้รับคัดเลือกจากการประเมินเพื่อนร่วมชั้นเรียน ในหัวข้อ</div>
+            <div class="cert-award-pill">${escapeHtml(awardTitle)}</div>
+            <div class="cert-meta-line">จากรายการ "${escapeHtml(questionText)}" (ได้รับ ${score} คะแนนโหวต) • ให้ไว้ ณ วันที่ ${escapeHtml(todayStr)}</div>
+          </div>
+
+          <div class="cert-footer-block">
+            ${sigHtml}
+            <div class="cert-sig-line"></div>
+            <div class="cert-signer-name">(${escapeHtml(signer)})</div>
+            ${signerTitleHtml}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCertModalSheets(items, modalTitle) {
   const cfg = getCertBuilderConfig();
-  const fullNames = item.winnerObjs.map(w => w.student ? formatFullName(w.student) : w.nickname).join(' และ ');
   const signer = (document.getElementById('certSignerInput')?.value || cfg.signerName || 'ครูประจำชั้น').trim();
   const signerTitle = (document.getElementById('certSignerTitleInput')?.value || cfg.signerTitle || '').trim();
   const schoolName = (document.getElementById('certSchoolNameInput')?.value || cfg.schoolName || '').trim();
   const todayStr = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
 
-  const defaultMedal = document.getElementById('certDefaultMedal');
-  const logoImg = document.getElementById('certLogoImg');
-  if (cfg.logoDataUrl && logoImg) {
-    logoImg.src = cfg.logoDataUrl;
-    logoImg.style.height = `${cfg.logoSize || 76}px`;
-    logoImg.classList.remove('hidden');
-    if (defaultMedal) defaultMedal.classList.add('hidden');
-  } else {
-    if (logoImg) { logoImg.src = ''; logoImg.classList.add('hidden'); }
-    if (defaultMedal) defaultMedal.classList.remove('hidden');
+  const sheets = [];
+  items.forEach(item => {
+    if (!item || !item.score || !item.winnerObjs || item.winnerObjs.length === 0) return;
+    item.winnerObjs.forEach(w => {
+      const recipientName = w.student ? formatFullName(w.student) : w.nickname;
+      const roomParts = [];
+      if (w.student?.classroom) roomParts.push(`ชั้น ${w.student.classroom}`);
+      if (w.student?.no) roomParts.push(`เลขที่ ${w.student.no}`);
+      const roomText = roomParts.join(' • ');
+      sheets.push(
+        buildSingleCertificateHtml(
+          recipientName,
+          roomText,
+          item.badgeTitle,
+          item.question,
+          item.score,
+          cfg,
+          signer,
+          signerTitle,
+          schoolName,
+          todayStr
+        )
+      );
+    });
+  });
+
+  if (sheets.length === 0) {
+    showToast('ยังไม่มีผู้ได้รับคะแนนโหวตสำหรับออกเกียรติบัตร', true);
+    return;
   }
 
-  const schoolEl = document.getElementById('certSchoolNameText');
-  if (schoolEl) {
-    if (schoolName) {
-      schoolEl.textContent = schoolName;
-      schoolEl.classList.remove('hidden');
-    } else {
-      schoolEl.textContent = '';
-      schoolEl.classList.add('hidden');
-    }
-  }
-
-  const sigImg = document.getElementById('certSigImg');
-  if (cfg.sigDataUrl && sigImg) {
-    sigImg.src = cfg.sigDataUrl;
-    sigImg.style.height = `${cfg.sigSize || 60}px`;
-    sigImg.classList.remove('hidden');
-  } else if (sigImg) {
-    sigImg.src = '';
-    sigImg.classList.add('hidden');
-  }
-
-  document.getElementById('certStudentName').textContent = fullNames;
-  document.getElementById('certAwardTitle').textContent = item.badgeTitle;
-  document.getElementById('certMetaText').textContent = `จากผลการประเมิน "${item.question}" (ได้รับ ${item.score} คะแนนโหวต) • ให้ไว้ ณ วันที่ ${todayStr}`;
-  document.getElementById('certSignerText').textContent = `(${signer})`;
-
-  const signerTitleEl = document.getElementById('certSignerTitleText');
-  if (signerTitleEl) {
-    if (signerTitle) {
-      signerTitleEl.textContent = signerTitle;
-      signerTitleEl.classList.remove('hidden');
-    } else {
-      signerTitleEl.textContent = '';
-      signerTitleEl.classList.add('hidden');
-    }
-  }
-
+  currentCertSheetsHtml = sheets.join('');
+  document.getElementById('certModalTitle').textContent = `${modalTitle} • ทั้งหมด ${sheets.length} แผ่น`;
+  document.getElementById('certModalSubtitle').textContent = `แยก 1 แผ่นต่อ 1 คนอัตโนมัติ (ขนาด A4 แนวนอน • แนะนำติ๊ก "กราฟิกพื้นหลัง" ตอนพิมพ์/บันทึก PDF)`;
+  document.getElementById('certPrintArea').innerHTML = currentCertSheetsHtml;
   document.getElementById('certModal').classList.remove('hidden');
+}
+
+function openCertModal(qIdx) {
+  const item = dashboardCache?.topByQuestion?.[qIdx];
+  if (!item || item.winnerObjs.length === 0) return;
+  renderCertModalSheets([item], `🏆 เกียรติบัตร: ${item.badgeTitle}`);
+}
+
+function openAllCertsModal() {
+  const items = (dashboardCache?.topByQuestion || []).filter(it => it.score > 0 && it.winnerObjs.length > 0);
+  if (!items.length) return showToast('ยังไม่มีคะแนนโหวตสำหรับออกเกียรติบัตร', true);
+  renderCertModalSheets(items, '🏆 เกียรติบัตรทุกด้าน');
+}
+
+function printCurrentCertificates() {
+  if (!currentCertSheetsHtml) return;
+  const printRoot = document.getElementById('topLevelCertPrintRoot');
+  if (!printRoot) return window.print();
+
+  printRoot.innerHTML = currentCertSheetsHtml;
+
+  let pageStyle = document.getElementById('certLandscapePageStyle');
+  if (!pageStyle) {
+    pageStyle = document.createElement('style');
+    pageStyle.id = 'certLandscapePageStyle';
+    document.head.appendChild(pageStyle);
+  }
+  pageStyle.textContent = '@page { size: A4 landscape; margin: 0; }';
+
+  document.body.classList.add('printing-certs');
+  const cleanup = () => {
+    document.body.classList.remove('printing-certs');
+    if (pageStyle) pageStyle.textContent = '';
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => window.print(), 80);
 }
 
 function closeCertModal() {
