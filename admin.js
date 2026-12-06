@@ -3522,29 +3522,38 @@ async function loadMasterRoster() {
   }
 }
 
+function isAllowedMasterPullRoom(roomName) {
+  const normalized = String(roomName || '').trim().replace(/\s+/g, '');
+  return /^(ม\.?[1-6]|ปวช\.?[1-3])(\/|$)/i.test(normalized);
+}
+
 function renderMasterPullOptions() {
   const metaEl = document.getElementById('masterPullMetaText');
   const sel = document.getElementById('masterPullRoomSelect');
   const roomCounts = {};
   masterRosterCache.forEach(s => {
     const r = (s.classroom || 'ทั่วไป').trim();
+    if (!isAllowedMasterPullRoom(r)) return;
     roomCounts[r] = (roomCounts[r] || 0) + 1;
   });
   const rooms = Object.keys(roomCounts).sort(compareClassrooms);
+  const allowedTotal = rooms.reduce((sum, r) => sum + roomCounts[r], 0);
 
   if (metaEl) {
     if (masterRosterCache.length === 0) {
       metaEl.textContent = 'ยังไม่มีรายชื่อในคลังกลาง (ให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์รายชื่อในแท็บ "คลังรายชื่อกลาง" ก่อน)';
+    } else if (rooms.length === 0) {
+      metaEl.textContent = 'ไม่พบห้องเรียนระดับ ม.1 - ปวช. ในคลังกลาง';
     } else {
-      metaEl.textContent = `คลังกลางพร้อมใช้งาน: ${masterRosterCache.length} คน (${rooms.length} ห้องเรียน)`;
+      metaEl.textContent = `เลือกดึงได้เฉพาะรายห้อง (ม.1 - ปวช.): พร้อมใช้งาน ${rooms.length} ห้องเรียน (${allowedTotal} คน)`;
     }
   }
 
   if (sel) {
-    const prevVal = sel.value || 'ALL';
-    sel.innerHTML = `<option value="ALL">ทุกห้องในคลังกลาง (${masterRosterCache.length} คน)</option>` +
+    const prevVal = sel.value || '';
+    sel.innerHTML = `<option value="">-- กรุณาเลือกห้องเรียน (ม.1 - ปวช.) --</option>` +
       rooms.map(r => `<option value="${escapeHtml(r)}">ห้อง ${escapeHtml(r)} (${roomCounts[r]} คน)</option>`).join('');
-    if (rooms.includes(prevVal) || prevVal === 'ALL') sel.value = prevVal;
+    sel.value = rooms.includes(prevVal) ? prevVal : '';
   }
 }
 
@@ -3552,13 +3561,18 @@ async function pullFromMasterRosterToSession() {
   if (!masterRosterCache.length) {
     return showToast('ยังไม่มีรายชื่อในคลังกลาง กรุณาให้ผู้ดูแลระบบสูงสุดอัปโหลดไฟล์ก่อน', true);
   }
-  const room = document.getElementById('masterPullRoomSelect')?.value || 'ALL';
+  const room = (document.getElementById('masterPullRoomSelect')?.value || '').trim();
   const mode = document.getElementById('masterPullModeSelect')?.value || 'append';
   const btn = document.getElementById('pullMasterRosterBtn');
 
-  const sourceList = room === 'ALL'
-    ? masterRosterCache
-    : masterRosterCache.filter(s => (s.classroom || 'ทั่วไป').trim() === room);
+  if (!room || room === 'ALL') {
+    return showToast('กรุณาเลือกห้องเรียนที่ต้องการดึงรายชื่อ (ไม่อนุญาตให้ดึงทุกห้องในคลังกลางพร้อมกัน)', true);
+  }
+  if (!isAllowedMasterPullRoom(room)) {
+    return showToast('อนุญาตให้ดึงเฉพาะห้องเรียนระดับ ม.1 - ปวช. เท่านั้น', true);
+  }
+
+  const sourceList = masterRosterCache.filter(s => (s.classroom || 'ทั่วไป').trim() === room);
 
   if (!sourceList.length) {
     return showToast('ไม่พบรายชื่อนักเรียนในห้องที่เลือก', true);
