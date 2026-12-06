@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v72-cert-sheet-mode-fix';
+const CACHE_NAME = 'who-is-it-v73-omr-full-3modes';
 const ASSETS = [
   './',
   './index.html',

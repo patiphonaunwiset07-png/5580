@@ -18,6 +18,23 @@ const OMR_COL_DX = 32;
 const OMR_Q_Y0 = 305;
 const OMR_Q_DY = 98;
 const OMR_BUBBLE_R = 10.5;
+const OMR_CHOICE_X0 = 156;
+const OMR_CHOICE_DX = 150;
+const OMR_CHOICE_R = 13.5;
+const OMR_SAT_X0 = 156;
+const OMR_SAT_DX = 148;
+const OMR_SAT_R = 13.5;
+const OMR_QUIZ_KEYS = ['ก', 'ข', 'ค', 'ง'];
+const OMR_SAT_LEVELS = [
+  { val: '5', label: '5', desc: 'มากที่สุด' },
+  { val: '4', label: '4', desc: 'มาก' },
+  { val: '3', label: '3', desc: 'ปานกลาง' },
+  { val: '2', label: '2', desc: 'น้อย' },
+  { val: '1', label: '1', desc: 'น้อยที่สุด' }
+];
+function omrGetSessionType() {
+  return dashboardCache?.settings?.session_type || 'who_is_it';
+}
 
 // ช่องฝนเลขที่ผู้ตอบ (หลักสิบ 0..5, หลักหน่วย 0..9)
 const OMR_ID_TENS_Y = 146;
@@ -110,6 +127,27 @@ function refreshOmrTab() {
   });
 
   if (scanSel) omrState.room = scanSel.value || '';
+
+  const sType = omrGetSessionType();
+  const titleEl = document.getElementById('omrPrintSectionTitle');
+  const refWrap = document.getElementById('omrIncludeRefWrap');
+  const refBtn = document.getElementById('omrPrintRefOnlyBtn');
+  const modeSel = document.getElementById('omrPrintModeSelect');
+  const respSel = document.getElementById('omrRespondentSelect');
+
+  if (titleEl) {
+    titleEl.textContent = sType === 'quiz'
+      ? '🖨️ 1. พิมพ์กระดาษคำตอบแบบทดสอบ OMR (ตัวเลือก ก ข ค ง + มาร์ก 4 มุม)'
+      : sType === 'satisfaction'
+        ? '🖨️ 1. พิมพ์ใบแบบประเมินความพึงพอใจ OMR (ระดับ 5–1 ไม่ระบุชื่อ + มาร์ก 4 มุม)'
+        : '🖨️ 1. พิมพ์ใบฝนคำตอบแบบ ZipGrade (ฝนเลขที่เพื่อน + มาร์ก 4 มุม)';
+  }
+  refWrap?.classList.toggle('hidden', sType !== 'who_is_it');
+  refBtn?.classList.toggle('hidden', sType !== 'who_is_it');
+  if (printSel) printSel.classList.toggle('hidden', sType === 'satisfaction');
+  if (modeSel) modeSel.classList.toggle('hidden', sType === 'satisfaction');
+  if (respSel) respSel.closest('div')?.classList.toggle('hidden', sType === 'satisfaction');
+
   renderOmrPrintPreview();
   populateOmrRespondentSelect();
 }
@@ -127,6 +165,7 @@ function buildOmrSheetSvg(options) {
     maxSelect
   } = options;
 
+  const sType = omrGetSessionType();
   const stNo = student ? (parseInt(student.no, 10) || 0) : 0;
   const stName = student ? formatFullName(student) : '';
   const tensDigit = stNo > 0 && stNo <= 59 ? Math.floor(stNo / 10) : -1;
@@ -148,78 +187,116 @@ function buildOmrSheetSvg(options) {
     svg += `<rect x="${mx - mHalf}" y="${my - mHalf}" width="${OMR_M_SIZE}" height="${OMR_M_SIZE}" fill="#000000"/>`;
   });
 
-  // เส้นกรอบบางเชื่อมพื้นที่ด้านใน (เว้นระยะห่างจากมาร์กดำเพื่อให้กล้องจับมาร์กชัด)
+  // เส้นกรอบบางเชื่อมพื้นที่ด้านใน
   svg += `<rect x="102" y="102" width="796" height="1210" fill="none" stroke="#cbd5e1" stroke-width="1.5" rx="8"/>`;
 
-  const sType = dashboardCache?.settings?.session_type || 'who_is_it';
   const sheetHeading = sType === 'quiz'
-    ? 'ใบฝนคำตอบ "แบบทดสอบ" (OMR)'
+    ? 'กระดาษคำตอบแบบทดสอบ (OMR)'
     : sType === 'satisfaction'
-      ? 'ใบฝนคำตอบ "แบบประเมิน" (OMR)'
+      ? 'แบบประเมินความพึงพอใจ (OMR)'
       : 'ใบฝนคำตอบ "ใครเอ่ย" (OMR)';
   const defaultTitle = sType === 'quiz'
     ? 'แบบทดสอบออนไลน์'
     : sType === 'satisfaction'
       ? 'แบบประเมินความพึงพอใจ'
       : 'แบบสอบถามใครเอ่ย';
-  const ruleNoteText = sType === 'quiz'
-    ? '(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกคำตอบที่ถูกที่สุดเพียง 1 ตัวเลือก/ข้อ)'
-    : sType === 'satisfaction'
-      ? '(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อ)'
+
+  if (sType === 'satisfaction') {
+    // หัวกระดาษแบบประเมินความพึงพอใจ (ไม่ระบุชื่อ ไม่มีช่องเลขที่)
+    svg += `<text x="500" y="142" text-anchor="middle" font-family="Prompt, sans-serif" font-size="25" font-weight="700" fill="#0f172a">${escapeHtml(sheetHeading)}</text>`;
+    svg += `<text x="500" y="172" text-anchor="middle" font-family="Prompt, sans-serif" font-size="15" font-weight="600" fill="#334155">${escapeHtml(sessionTitle || defaultTitle)}</text>`;
+    svg += `<text x="500" y="200" text-anchor="middle" font-family="Prompt, sans-serif" font-size="12.5" fill="#475569">แบบประเมินนี้ไม่ระบุชื่อผู้ตอบ • ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ</text>`;
+    svg += `<line x1="112" y1="224" x2="888" y2="224" stroke="#94a3b8" stroke-width="1.5"/>`;
+    svg += `<text x="120" y="248" font-family="Prompt, sans-serif" font-size="12" font-weight="600" fill="#475569">คำชี้แจง: ฝนวงกลมเลือกระดับความพึงพอใจ 1 ช่องต่อหัวข้อ (5 = มากที่สุด, 4 = มาก, 3 = ปานกลาง, 2 = น้อย, 1 = น้อยที่สุด)</text>`;
+  } else {
+    const ruleNoteText = sType === 'quiz'
+      ? '(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกคำตอบที่ถูกที่สุด 1 ข้อ)'
       : `(ฝนทึบเต็มวงด้วยดินสอ 2B หรือปากกาดำ • เลือกได้สูงสุด ${maxSelect} คน/ข้อ)`;
+    svg += `<text x="120" y="136" font-family="Prompt, sans-serif" font-size="24" font-weight="700" fill="#0f172a">${escapeHtml(sheetHeading)}</text>`;
+    svg += `<text x="120" y="162" font-family="Prompt, sans-serif" font-size="14" font-weight="600" fill="#334155">${escapeHtml(sessionTitle || defaultTitle)} • ห้อง ${escapeHtml(classroom)}</text>`;
+    svg += `<text x="120" y="190" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">ชื่อ-สกุล: ${stName ? escapeHtml(stName) : '........................................................'}</text>`;
+    svg += `<text x="120" y="216" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">เลขที่: ${stNo > 0 ? escapeHtml(String(stNo)) : '........'}   <tspan fill="#475569" font-size="11.5">${escapeHtml(ruleNoteText)}</tspan></text>`;
 
-  // ส่วนหัวด้านซ้าย: ชื่อใบงาน + ชื่อผู้ตอบ
-  svg += `<text x="120" y="136" font-family="Prompt, sans-serif" font-size="24" font-weight="700" fill="#0f172a">${escapeHtml(sheetHeading)}</text>`;
-  svg += `<text x="120" y="162" font-family="Prompt, sans-serif" font-size="14" font-weight="600" fill="#334155">${escapeHtml(sessionTitle || defaultTitle)} • ห้อง ${escapeHtml(classroom)}</text>`;
-  svg += `<text x="120" y="190" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">ชื่อ-สกุล: ${stName ? escapeHtml(stName) : '........................................................'}</text>`;
-  svg += `<text x="120" y="216" font-family="Prompt, sans-serif" font-size="13.5" fill="#0f172a">เลขที่: ${stNo > 0 ? escapeHtml(String(stNo)) : '........'}   <tspan fill="#475569" font-size="12">${escapeHtml(ruleNoteText)}</tspan></text>`;
+    // กล่องฝนเลขที่ผู้ตอบ (หลักสิบ 0-5, หลักหน่วย 0-9)
+    svg += `<rect x="524" y="114" width="358" height="98" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" rx="6"/>`;
+    svg += `<text x="536" y="132" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700" fill="#1e293b">เลขที่ผู้ตอบ${student ? ' (ระบบฝนให้แล้ว)' : ' (ให้นักเรียนฝนเลขที่ตัวเอง)'}</text>`;
+    svg += `<text x="536" y="${OMR_ID_TENS_Y + 4}" font-family="Prompt, sans-serif" font-size="11" font-weight="600" fill="#334155">หลักสิบ</text>`;
+    svg += `<text x="536" y="${OMR_ID_ONES_Y + 4}" font-family="Prompt, sans-serif" font-size="11" font-weight="600" fill="#334155">หลักหน่วย</text>`;
 
-  // ส่วนหัวด้านขวา: กล่องฝนเลขที่ผู้ตอบ (หลักสิบ 0-5, หลักหน่วย 0-9)
-  svg += `<rect x="524" y="114" width="358" height="98" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.4" rx="6"/>`;
-  svg += `<text x="536" y="132" font-family="Prompt, sans-serif" font-size="11.5" font-weight="700" fill="#1e293b">เลขที่ผู้ตอบ${student ? ' (ระบบฝนให้แล้ว)' : ' (ให้นักเรียนฝนเลขที่ตัวเอง)'}</text>`;
-  svg += `<text x="536" y="${OMR_ID_TENS_Y + 4}" font-family="Prompt, sans-serif" font-size="11" font-weight="600" fill="#334155">หลักสิบ</text>`;
-  svg += `<text x="536" y="${OMR_ID_ONES_Y + 4}" font-family="Prompt, sans-serif" font-size="11" font-weight="600" fill="#334155">หลักหน่วย</text>`;
+    for (let d = 0; d <= 5; d++) {
+      const cx = OMR_ID_X0 + d * OMR_ID_DX;
+      const filled = tensDigit === d;
+      svg += `<circle cx="${cx}" cy="${OMR_ID_TENS_Y}" r="${OMR_ID_R}" fill="${filled ? '#000000' : '#ffffff'}" stroke="#0f172a" stroke-width="1.6"/>`;
+      svg += `<text x="${cx}" y="${OMR_ID_TENS_Y + 4}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="10.5" font-weight="600" fill="${filled ? '#ffffff' : '#334155'}">${d}</text>`;
+    }
+    for (let d = 0; d <= 9; d++) {
+      const cx = OMR_ID_X0 + d * OMR_ID_DX;
+      const filled = onesDigit === d;
+      svg += `<circle cx="${cx}" cy="${OMR_ID_ONES_Y}" r="${OMR_ID_R}" fill="${filled ? '#000000' : '#ffffff'}" stroke="#0f172a" stroke-width="1.6"/>`;
+      svg += `<text x="${cx}" y="${OMR_ID_ONES_Y + 4}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="10.5" font-weight="600" fill="${filled ? '#ffffff' : '#334155'}">${d}</text>`;
+    }
 
-  for (let d = 0; d <= 5; d++) {
-    const cx = OMR_ID_X0 + d * OMR_ID_DX;
-    const filled = tensDigit === d;
-    svg += `<circle cx="${cx}" cy="${OMR_ID_TENS_Y}" r="${OMR_ID_R}" fill="${filled ? '#000000' : '#ffffff'}" stroke="#0f172a" stroke-width="1.6"/>`;
-    svg += `<text x="${cx}" y="${OMR_ID_TENS_Y + 4}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="10.5" font-weight="600" fill="${filled ? '#ffffff' : '#334155'}">${d}</text>`;
+    svg += `<line x1="112" y1="234" x2="888" y2="234" stroke="#94a3b8" stroke-width="1.5"/>`;
+    const instrText = sType === 'quiz'
+      ? 'คำชี้แจง: ฝนวงกลมเลือกคำตอบที่ถูกต้องที่สุดเพียง 1 ตัวเลือก (ก, ข, ค หรือ ง) ในแต่ละข้อ'
+      : 'คำชี้แจง: ฝนวงกลมตรง "เลขที่เพื่อน" ที่ตรงกับคำถามในแต่ละข้อ (ดูเลขที่เพื่อนจากใบรายชื่อประจำห้อง • หากไม่มีไม่ต้องฝน)';
+    svg += `<text x="120" y="254" font-family="Prompt, sans-serif" font-size="12" font-weight="600" fill="#475569">${escapeHtml(instrText)}</text>`;
   }
-  for (let d = 0; d <= 9; d++) {
-    const cx = OMR_ID_X0 + d * OMR_ID_DX;
-    const filled = onesDigit === d;
-    svg += `<circle cx="${cx}" cy="${OMR_ID_ONES_Y}" r="${OMR_ID_R}" fill="${filled ? '#000000' : '#ffffff'}" stroke="#0f172a" stroke-width="1.6"/>`;
-    svg += `<text x="${cx}" y="${OMR_ID_ONES_Y + 4}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="10.5" font-weight="600" fill="${filled ? '#ffffff' : '#334155'}">${d}</text>`;
-  }
 
-  // เส้นคั่นหัวกระดาษ
-  svg += `<line x1="112" y1="234" x2="888" y2="234" stroke="#94a3b8" stroke-width="1.5"/>`;
-  svg += `<text x="120" y="254" font-family="Prompt, sans-serif" font-size="12" font-weight="600" fill="#475569">คำชี้แจง: ฝนวงกลมตรง "เลขที่เพื่อน" ที่ตรงกับคำถามในแต่ละข้อ (ดูเลขที่เพื่อนจากใบรายชื่อประจำห้อง • หากไม่มีไม่ต้องฝน)</text>`;
-
-  // วาดข้อคำถามและวงกลมเลขที่เพื่อน 1..maxNo
+  // วาดข้อคำถามตามโหมด
   const qSlice = questions.slice(0, OMR_MAX_QUESTIONS);
   qSlice.forEach((qObj, qIdx) => {
     const yBase = OMR_Q_Y0 + qIdx * OMR_Q_DY;
     const titleText = String(qObj.title || `ข้อที่ ${qIdx + 1}`).slice(0, 86);
 
-    // พื้นหลังสลับสีจางๆ ช่วยแยกข้อ
     if (qIdx % 2 === 1) {
       svg += `<rect x="108" y="${yBase - 22}" width="784" height="${OMR_Q_DY - 4}" fill="#f8fafc" rx="5"/>`;
     }
     svg += `<text x="118" y="${yBase - 4}" font-family="Prompt, sans-serif" font-size="13.5" font-weight="700" fill="#0f172a">${escapeHtml(titleText)}</text>`;
 
-    for (let num = 1; num <= maxNo; num++) {
-      const col = (num - 1) % OMR_COLS;
-      const row = Math.floor((num - 1) / OMR_COLS);
-      const cx = OMR_COL_X0 + col * OMR_COL_DX;
-      const cy = yBase + 24 + row * 32;
-      svg += `<circle cx="${cx}" cy="${cy}" r="${OMR_BUBBLE_R}" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>`;
-      svg += `<text x="${cx}" y="${cy + 3.8}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="9.5" font-weight="600" fill="#334155">${num}</text>`;
+    if (sType === 'satisfaction') {
+      if ((qObj.question_type || 'rating') === 'comment') {
+        svg += `<line x1="126" y1="${yBase + 28}" x2="874" y2="${yBase + 28}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+        svg += `<line x1="126" y1="${yBase + 56}" x2="874" y2="${yBase + 56}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 4"/>`;
+      } else {
+        OMR_SAT_LEVELS.forEach((lv, i) => {
+          const cx = OMR_SAT_X0 + i * OMR_SAT_DX;
+          const cy = yBase + 30;
+          svg += `<circle cx="${cx}" cy="${cy}" r="${OMR_SAT_R}" fill="#ffffff" stroke="#0f172a" stroke-width="1.7"/>`;
+          svg += `<text x="${cx}" y="${cy + 4.5}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="12" font-weight="700" fill="#0f172a">${lv.label}</text>`;
+          svg += `<text x="${cx + 22}" y="${cy + 4}" font-family="Prompt, sans-serif" font-size="11.5" fill="#475569">${lv.desc}</text>`;
+        });
+      }
+    } else if (sType === 'quiz') {
+      const opts = Array.isArray(qObj.options_json) ? qObj.options_json : [];
+      OMR_QUIZ_KEYS.forEach((k, i) => {
+        const cx = OMR_CHOICE_X0 + i * OMR_CHOICE_DX;
+        const cy = yBase + 30;
+        const optText = String(opts[i] || '').trim().slice(0, 14);
+        svg += `<circle cx="${cx}" cy="${cy}" r="${OMR_CHOICE_R}" fill="#ffffff" stroke="#0f172a" stroke-width="1.7"/>`;
+        svg += `<text x="${cx}" y="${cy + 4.5}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">${k}</text>`;
+        if (optText) {
+          svg += `<text x="${cx + 20}" y="${cy + 4}" font-family="Prompt, sans-serif" font-size="10.5" fill="#475569">${escapeHtml(optText)}</text>`;
+        }
+      });
+    } else {
+      for (let num = 1; num <= maxNo; num++) {
+        const col = (num - 1) % OMR_COLS;
+        const row = Math.floor((num - 1) / OMR_COLS);
+        const cx = OMR_COL_X0 + col * OMR_COL_DX;
+        const cy = yBase + 24 + row * 32;
+        svg += `<circle cx="${cx}" cy="${cy}" r="${OMR_BUBBLE_R}" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>`;
+        svg += `<text x="${cx}" y="${cy + 3.8}" text-anchor="middle" font-family="Prompt, sans-serif" font-size="9.5" font-weight="600" fill="#334155">${num}</text>`;
+      }
     }
   });
 
-  svg += `<text x="500" y="1300" text-anchor="middle" font-family="Prompt, sans-serif" font-size="11" fill="#64748b">ห้ามขีดเขียนหรือพับทับสี่เหลี่ยมสีดำทั้ง 4 มุม • ระบบ OMR แบบสอบถามใครเอ่ย</text>`;
+  const footerNote = sType === 'quiz'
+    ? 'ห้ามขีดเขียนหรือพับทับสี่เหลี่ยมสีดำทั้ง 4 มุม • ระบบ OMR แบบทดสอบออนไลน์'
+    : sType === 'satisfaction'
+      ? 'ห้ามขีดเขียนหรือพับทับสี่เหลี่ยมสีดำทั้ง 4 มุม • ระบบ OMR แบบประเมินความพึงพอใจ'
+      : 'ห้ามขีดเขียนหรือพับทับสี่เหลี่ยมสีดำทั้ง 4 มุม • ระบบ OMR แบบสอบถามใครเอ่ย';
+  svg += `<text x="500" y="1300" text-anchor="middle" font-family="Prompt, sans-serif" font-size="11" fill="#64748b">${escapeHtml(footerNote)}</text>`;
   svg += `</svg>`;
   return `<div class="omr-print-page">${svg}</div>`;
 }
@@ -262,9 +339,10 @@ function renderOmrPrintPreview() {
   const mode = document.getElementById('omrPrintModeSelect')?.value || 'per_student';
   if (!previewEl) return;
 
+  const sType = omrGetSessionType();
   const roomStudents = omrGetRoomStudents(room);
   const activeQuestions = dashboardCache?.activeQuestions || [];
-  if (!room || roomStudents.length === 0) {
+  if (sType !== 'satisfaction' && (!room || roomStudents.length === 0)) {
     previewEl.innerHTML = '<div class="text-center text-xs text-slate-400 py-8">กรุณาเพิ่มหรือดึงรายชื่อนักเรียนเข้ารอบนี้ก่อนพิมพ์ใบฝน OMR</div>';
     if (metaEl) metaEl.textContent = '';
     return;
@@ -283,12 +361,16 @@ function renderOmrPrintPreview() {
   const qUsed = Math.min(activeQuestions.length, OMR_MAX_QUESTIONS);
 
   if (metaEl) {
-    const sheetCount = mode === 'per_student' ? roomStudents.length : 1;
+    const sheetCount = sType === 'satisfaction' ? 1 : (mode === 'per_student' ? roomStudents.length : 1);
     let warn = '';
     if (activeQuestions.length > OMR_MAX_QUESTIONS) {
       warn += ` (ใบ OMR รองรับสูงสุด ${OMR_MAX_QUESTIONS} ข้อแรก)`;
     }
-    metaEl.textContent = `ห้อง ${room} • เลขที่ 1–${maxNo} • ${qUsed} ข้อ • เตรียมพิมพ์ ${sheetCount} แผ่น${warn}`;
+    metaEl.textContent = sType === 'satisfaction'
+      ? `แบบประเมินไม่ระบุชื่อ (ระดับ 5–1) • ${qUsed} ข้อ • เตรียมพิมพ์ 1 แผ่นต้นฉบับ${warn}`
+      : sType === 'quiz'
+        ? `แบบทดสอบ (ก ข ค ง) • ห้อง ${room} • ${qUsed} ข้อ • เตรียมพิมพ์ ${sheetCount} แผ่น${warn}`
+        : `ห้อง ${room} • เลขที่ 1–${maxNo} • ${qUsed} ข้อ • เตรียมพิมพ์ ${sheetCount} แผ่น${warn}`;
   }
 
   previewEl.innerHTML = buildOmrSheetSvg({
@@ -308,7 +390,8 @@ function printOmrSheets(includeRefOnly = false) {
   const roomStudents = omrGetRoomStudents(room);
   const activeQuestions = dashboardCache?.activeQuestions || [];
 
-  if (!room || roomStudents.length === 0) {
+  const sType = omrGetSessionType();
+  if (sType !== 'satisfaction' && (!room || roomStudents.length === 0)) {
     return showToast('กรุณาเลือกห้องเรียนที่มีรายชื่อนักเรียนก่อน', true);
   }
   if (!includeRefOnly && activeQuestions.length === 0) {
@@ -1120,18 +1203,66 @@ function evaluateOmrFromCurrentCorners() {
     omrState.detectedRespondentNo = null;
   }
 
-  // 2. อ่านคำตอบแต่ละข้อ (ปรับพิกัดเฉพาะแถวย่อย เพื่อชดเชยกระดาษโค้ง/ยับ)
+  // 2. อ่านคำตอบแต่ละข้อตามประเภทของรอบ
+  const sType = omrGetSessionType();
   const room = document.getElementById('omrScanRoomSelect')?.value || omrState.room || '';
   omrState.room = room;
   const roomStudents = omrGetRoomStudents(room);
   const maxNo = omrGetMaxNo(roomStudents);
   const activeQuestions = (dashboardCache?.activeQuestions || []).slice(0, OMR_MAX_QUESTIONS);
 
-  const detectedAnswers = activeQuestions.map((_, qIdx) => {
+  if (sType === 'satisfaction') {
+    omrState.detectedRespondentNo = null;
+  }
+
+  const detectedAnswers = activeQuestions.map((qObj, qIdx) => {
     const yBase = OMR_Q_Y0 + qIdx * OMR_Q_DY;
+
+    if (sType === 'satisfaction') {
+      if ((qObj.question_type || 'rating') === 'comment') return '';
+      const satPxR = Math.max(3, OMR_SAT_R * pxScale);
+      const rowUVs = OMR_SAT_LEVELS.map((_, i) => omrNorm(OMR_SAT_X0 + i * OMR_SAT_DX, yBase + 30));
+      const rowOff = refineRowOffset(gray, w, h, H, rowUVs, satPxR);
+      let bestVal = '', bestSc = thresh;
+      const pts = [];
+      for (let i = 0; i < rowUVs.length; i++) {
+        const pt = projectPoint(H, rowUVs[i].u, rowUVs[i].v);
+        const px = pt.x + rowOff.dx;
+        const py = pt.y + rowOff.dy;
+        const sc = measureBubbleFillScore(gray, w, h, px, py, satPxR);
+        pts.push({ x: px, y: py, r: satPxR, val: OMR_SAT_LEVELS[i].val, sc });
+        if (sc > bestSc) {
+          bestSc = sc;
+          bestVal = OMR_SAT_LEVELS[i].val;
+        }
+      }
+      pts.forEach(p => overlay.push({ x: p.x, y: p.y, r: p.r, filled: p.val === bestVal && bestVal !== '' }));
+      return bestVal;
+    }
+
+    if (sType === 'quiz') {
+      const chPxR = Math.max(3, OMR_CHOICE_R * pxScale);
+      const rowUVs = OMR_QUIZ_KEYS.map((_, i) => omrNorm(OMR_CHOICE_X0 + i * OMR_CHOICE_DX, yBase + 30));
+      const rowOff = refineRowOffset(gray, w, h, H, rowUVs, chPxR);
+      let bestKey = '', bestSc = thresh;
+      const pts = [];
+      for (let i = 0; i < rowUVs.length; i++) {
+        const pt = projectPoint(H, rowUVs[i].u, rowUVs[i].v);
+        const px = pt.x + rowOff.dx;
+        const py = pt.y + rowOff.dy;
+        const sc = measureBubbleFillScore(gray, w, h, px, py, chPxR);
+        pts.push({ x: px, y: py, r: chPxR, key: OMR_QUIZ_KEYS[i], sc });
+        if (sc > bestSc) {
+          bestSc = sc;
+          bestKey = OMR_QUIZ_KEYS[i];
+        }
+      }
+      pts.forEach(p => overlay.push({ x: p.x, y: p.y, r: p.r, filled: p.key === bestKey && bestKey !== '' }));
+      return bestKey;
+    }
+
     const picks = [];
     const numSubRows = Math.ceil(maxNo / OMR_COLS);
-
     for (let sr = 0; sr < numSubRows; sr++) {
       const startNum = sr * OMR_COLS + 1;
       const endNum = Math.min(maxNo, (sr + 1) * OMR_COLS);
@@ -1318,21 +1449,98 @@ function populateOmrRespondentSelect(detectedNo = null) {
   }
 }
 
+function omrSetSingleAnswer(qIdx, val) {
+  omrState.detectedAnswers[qIdx] = String(val);
+  renderOmrReviewCards();
+}
+
 function renderOmrReviewCards() {
   const box = document.getElementById('omrReviewList');
   if (!box) return;
+  const sType = omrGetSessionType();
   const room = document.getElementById('omrScanRoomSelect')?.value || omrState.room || '';
   const roomStudents = omrGetRoomStudents(room);
   const activeQuestions = (dashboardCache?.activeQuestions || []).slice(0, OMR_MAX_QUESTIONS);
-  const maxSelect = dashboardCache?.settings?.max_select || 3;
 
+  if (sType === 'satisfaction') {
+    box.innerHTML = activeQuestions.map((qObj, qIdx) => {
+      const val = typeof omrState.detectedAnswers[qIdx] === 'string' ? omrState.detectedAnswers[qIdx] : '';
+      if ((qObj.question_type || 'rating') === 'comment') {
+        return `
+          <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 space-y-1.5">
+            <div class="text-xs font-bold text-slate-800 dark:text-slate-100">${escapeHtml(qObj.title)}</div>
+            <input type="text" value="${escapeHtml(val)}" oninput="omrState.detectedAnswers[${qIdx}] = this.value"
+              placeholder="พิมพ์ข้อเสนอแนะจากกระดาษ (ถ้ามี)..."
+              class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800" />
+          </div>
+        `;
+      }
+      const btns = OMR_SAT_LEVELS.map(lv => `
+        <button type="button" onclick="omrSetSingleAnswer(${qIdx}, '${lv.val}')"
+          class="px-2.5 py-1 rounded-lg text-xs font-bold border transition ${val === lv.val ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'}">
+          ${lv.label} (${lv.desc})
+        </button>
+      `).join('');
+      return `
+        <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-bold text-slate-800 dark:text-slate-100">${escapeHtml(qObj.title)}</div>
+            <span class="text-[11px] font-bold text-indigo-600">${val ? `ให้ ${val} คะแนน` : 'ยังไม่ฝน'}</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">${btns}</div>
+        </div>
+      `;
+    }).join('');
+    return;
+  }
+
+  if (sType === 'quiz') {
+    let totalScore = 0, maxScore = 0;
+    const cardsHtml = activeQuestions.map((qObj, qIdx) => {
+      const val = typeof omrState.detectedAnswers[qIdx] === 'string' ? omrState.detectedAnswers[qIdx] : '';
+      const corr = String(qObj.correct_answer || '').trim();
+      const pts = Number(qObj.points) || 1;
+      maxScore += pts;
+      const isRight = corr && val === corr;
+      if (isRight) totalScore += pts;
+
+      const btns = OMR_QUIZ_KEYS.map(k => `
+        <button type="button" onclick="omrSetSingleAnswer(${qIdx}, '${k}')"
+          class="w-9 h-8 rounded-lg text-xs font-bold border transition ${val === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'}">
+          ${k}
+        </button>
+      `).join('');
+      return `
+        <div class="p-3 rounded-xl border ${isRight ? 'border-emerald-300 bg-emerald-50/40 dark:bg-emerald-900/15' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/40'} space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs font-bold text-slate-800 dark:text-slate-100">${escapeHtml(qObj.title)}</div>
+            <span class="text-[11px] font-bold ${isRight ? 'text-emerald-600' : 'text-rose-600'}">
+              ${val ? (isRight ? `✓ ถูก (+${pts})` : `✕ ตอบ ${val} (เฉลย ${corr || '-'})`) : 'ยังไม่ฝน'}
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5">${btns}</div>
+        </div>
+      `;
+    }).join('');
+
+    box.innerHTML = `
+      <div class="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between text-xs font-bold">
+        <span>คะแนนตรวจอัตโนมัติ (OMR)</span>
+        <span class="text-base text-indigo-700 dark:text-indigo-300">${totalScore} / ${maxScore} คะแนน</span>
+      </div>
+      ${cardsHtml}
+    `;
+    return;
+  }
+
+  const maxSelect = dashboardCache?.settings?.max_select || 3;
   const byNo = {};
   roomStudents.forEach((s, idx) => {
     byNo[parseInt(s.no, 10) || (idx + 1)] = s;
   });
 
   box.innerHTML = activeQuestions.map((qObj, qIdx) => {
-    const nums = omrState.detectedAnswers[qIdx] || [];
+    const nums = Array.isArray(omrState.detectedAnswers[qIdx]) ? omrState.detectedAnswers[qIdx] : [];
     const overLimit = nums.length > maxSelect;
     const chipsHtml = nums.length
       ? nums.map(n => {
@@ -1372,7 +1580,7 @@ function renderOmrReviewCards() {
 }
 
 function omrRemovePick(qIdx, num) {
-  if (!omrState.detectedAnswers[qIdx]) return;
+  if (!Array.isArray(omrState.detectedAnswers[qIdx])) return;
   omrState.detectedAnswers[qIdx] = omrState.detectedAnswers[qIdx].filter(n => n !== num);
   renderOmrReviewCards();
 }
@@ -1381,7 +1589,7 @@ function omrAddManualPick(qIdx) {
   const sel = document.getElementById(`omrAddSelect_${qIdx}`);
   const num = parseInt(sel?.value, 10);
   if (!num) return;
-  if (!omrState.detectedAnswers[qIdx]) omrState.detectedAnswers[qIdx] = [];
+  if (!Array.isArray(omrState.detectedAnswers[qIdx])) omrState.detectedAnswers[qIdx] = [];
   if (!omrState.detectedAnswers[qIdx].includes(num)) {
     omrState.detectedAnswers[qIdx].push(num);
     omrState.detectedAnswers[qIdx].sort((a, b) => a - b);
@@ -1390,37 +1598,69 @@ function omrAddManualPick(qIdx) {
 }
 
 async function saveOmrScannedResponse() {
+  const sType = omrGetSessionType();
   const room = document.getElementById('omrScanRoomSelect')?.value || omrState.room || '';
+  const allActiveQuestions = dashboardCache?.activeQuestions || [];
+  const btn = document.getElementById('omrSaveBtn');
+
+  if (sType === 'satisfaction') {
+    const answersPayload = allActiveQuestions.map((_, qIdx) => String(omrState.detectedAnswers[qIdx] || '').trim());
+    if (btn) { btn.disabled = true; btn.textContent = 'กำลังบันทึก...'; }
+    try {
+      const { error } = await db.from('responses').insert([{
+        session_id: activeAdminSessionId,
+        classroom: 'ไม่ระบุห้อง',
+        no: '',
+        prefix: '',
+        full_name: 'ผู้ประเมิน (ไม่ระบุชื่อ)',
+        nickname: '',
+        answers: answersPayload
+      }]);
+      if (error) throw error;
+      showToast('บันทึกผลแบบประเมิน OMR เข้าระบบสำเร็จ!');
+      await loadDashboard(true);
+    } catch (err) {
+      showToast('บันทึกคำตอบไม่สำเร็จ: ' + (err.message || err), true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '💾 บันทึกคำตอบนี้เข้าระบบทันที'; }
+    }
+    return;
+  }
+
   const studentId = Number(document.getElementById('omrRespondentSelect')?.value || 0);
   const roomStudents = omrGetRoomStudents(room);
   const respondent = roomStudents.find(s => Number(s.id) === studentId);
-
   if (!respondent) {
     return showToast('กรุณาเลือกชื่อนักเรียนเจ้าของใบฝนก่อนบันทึก', true);
   }
 
-  const allActiveQuestions = dashboardCache?.activeQuestions || [];
-  const byNo = {};
-  roomStudents.forEach((s, idx) => {
-    byNo[parseInt(s.no, 10) || (idx + 1)] = s;
-  });
+  let answersPayload;
+  let scoreVal = null;
+  let maxScoreVal = null;
 
-  const answersPayload = allActiveQuestions.map((_, qIdx) => {
-    const nums = omrState.detectedAnswers[qIdx] || [];
-    const names = nums
-      .map(n => byNo[n] ? omrStudentDisplayKey(byNo[n]) : null)
-      .filter(Boolean);
-    return names.length > 0 ? names : ['ไม่มี'];
-  });
-
-  const btn = document.getElementById('omrSaveBtn');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'กำลังบันทึก...';
+  if (sType === 'quiz') {
+    scoreVal = 0;
+    maxScoreVal = 0;
+    answersPayload = allActiveQuestions.map((qObj, qIdx) => {
+      const picked = String(omrState.detectedAnswers[qIdx] || '').trim();
+      const corr = String(qObj.correct_answer || '').trim();
+      const pts = Number(qObj.points) || 1;
+      maxScoreVal += pts;
+      if (corr && picked === corr) scoreVal += pts;
+      return picked;
+    });
+  } else {
+    const byNo = {};
+    roomStudents.forEach((s, idx) => { byNo[parseInt(s.no, 10) || (idx + 1)] = s; });
+    answersPayload = allActiveQuestions.map((_, qIdx) => {
+      const nums = Array.isArray(omrState.detectedAnswers[qIdx]) ? omrState.detectedAnswers[qIdx] : [];
+      const names = nums.map(n => byNo[n] ? omrStudentDisplayKey(byNo[n]) : null).filter(Boolean);
+      return names.length > 0 ? names : ['ไม่มี'];
+    });
   }
 
+  if (btn) { btn.disabled = true; btn.textContent = 'กำลังบันทึก...'; }
   try {
-    // เช็กว่าส่งไปแล้วหรือยัง
     const { data: existing } = await db
       .from('responses')
       .select('id')
@@ -1429,40 +1669,36 @@ async function saveOmrScannedResponse() {
       .eq('full_name', respondent.full_name)
       .limit(1);
 
+    const payload = {
+      session_id: activeAdminSessionId,
+      classroom: respondent.classroom || room,
+      no: String(respondent.no || ''),
+      prefix: respondent.prefix || '',
+      full_name: respondent.full_name,
+      nickname: respondent.nickname || '',
+      answers: answersPayload
+    };
+    if (sType === 'quiz') {
+      payload.score = scoreVal;
+      payload.max_score = maxScoreVal;
+    }
+
     if (existing && existing.length > 0) {
-      if (!confirm(`${formatFullName(respondent)} มีคำตอบในระบบแล้ว ต้องการอัปเดตทับคำตอบเดิมหรือไม่?`)) {
-        return;
-      }
-      const { error } = await db
-        .from('responses')
-        .update({ answers: answersPayload })
-        .eq('id', existing[0].id);
+      if (!confirm(`${formatFullName(respondent)} มีคำตอบในระบบแล้ว ต้องการอัปเดตทับคำตอบเดิมหรือไม่?`)) return;
+      const updateObj = sType === 'quiz' ? { answers: answersPayload, score: scoreVal, max_score: maxScoreVal } : { answers: answersPayload };
+      const { error } = await db.from('responses').update(updateObj).eq('id', existing[0].id);
       if (error) throw error;
       showToast(`อัปเดตคำตอบ OMR ของ ${formatFullName(respondent)} เรียบร้อยแล้ว`);
     } else {
-      const { error } = await db
-        .from('responses')
-        .insert([{
-          session_id: activeAdminSessionId,
-          classroom: respondent.classroom || room,
-          no: String(respondent.no || ''),
-          prefix: respondent.prefix || '',
-          full_name: respondent.full_name,
-          nickname: respondent.nickname || '',
-          answers: answersPayload
-        }]);
+      const { error } = await db.from('responses').insert([payload]);
       if (error) throw error;
       showToast(`บันทึกคำตอบ OMR ของ ${formatFullName(respondent)} เข้าระบบสำเร็จ!`);
     }
-
     await loadDashboard(true);
   } catch (err) {
     showToast('บันทึกคำตอบไม่สำเร็จ: ' + (err.message || err), true);
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = '💾 บันทึกคำตอบนี้เข้าระบบทันที';
-    }
+    if (btn) { btn.disabled = false; btn.textContent = '💾 บันทึกคำตอบนี้เข้าระบบทันที'; }
   }
 }
 
