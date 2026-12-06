@@ -1406,7 +1406,7 @@ function buildSingleCertificateHtml(recipientName, roomText, awardTitle, questio
               ${roomHtml}
               <div style="font-size:13.5px; color:#334155;">ได้รับคัดเลือกจากการประเมินเพื่อนร่วมชั้นเรียน ในหัวข้อ</div>
               <div class="cert-award-pill"><span>✦</span><span>${escapeHtml(awardTitle)}</span><span>✦</span></div>
-              <div class="cert-meta-line">จากรายการ "${escapeHtml(questionText)}" (ได้รับ ${score} คะแนนโหวต) • ให้ไว้ ณ วันที่ ${escapeHtml(todayStr)}</div>
+              <div class="cert-meta-line">จากรายการ "${escapeHtml(questionText)}" • ให้ไว้ ณ วันที่ ${escapeHtml(todayStr)}</div>
             </div>
 
             <div class="cert-footer-row">
