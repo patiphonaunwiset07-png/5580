@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v69-omr-sheet-mode-sync';
+const CACHE_NAME = 'who-is-it-v70-cert-mode-sync';
 const ASSETS = [
   './',
   './index.html',

@@ -1090,7 +1090,79 @@ function closeRadarModal() {
 // ================= เกียรติบัตรดีเด่น =================
 function renderCertificatesTab(topByQuestion) {
   initCertBuilderUI();
+  const sType = getActiveSessionType();
+  const secTitle = document.getElementById('certSectionTitle');
+  const secDesc = document.getElementById('certSectionDesc');
+  const allBtn = document.getElementById('printAllCertsBtn');
   const container = document.getElementById('certificatesList');
+
+  if (sType === 'quiz') {
+    if (secTitle) secTitle.textContent = '🏅 ใบประกาศผลสอบ / เกียรติบัตรผู้เข้าสอบ (A4 แนวนอน)';
+    if (secDesc) secDesc.textContent = 'โหมดแบบทดสอบออนไลน์ไม่ได้ใช้ระบบโหวตเพื่อน — สามารถพิมพ์เกียรติบัตรหรือใบประกาศของผู้ทำแบบทดสอบได้';
+    if (allBtn) allBtn.textContent = '🖨️ พิมพ์ใบประกาศทั้งหมด';
+
+    const respondents = dashboardCache?.responses || [];
+    const maxTotal = (dashboardCache?.activeQuestions || []).reduce((s, q) => s + (Number(q.points) || 1), 0);
+
+    if (!respondents.length) {
+      container.innerHTML = '<div class="col-span-full text-center text-xs text-slate-400 py-8">ยังไม่มีผู้ส่งคำตอบแบบทดสอบในรอบนี้</div>';
+      return;
+    }
+
+    container.innerHTML = respondents.map(r => {
+      let sc = 0;
+      (dashboardCache?.activeQuestions || []).forEach((qObj, idx) => {
+        const ans = Array.isArray(r.answers) ? String(r.answers[idx] || '').trim() : '';
+        const corr = String(qObj.correct_answer || '').trim();
+        if (corr && ans === corr) sc += (Number(qObj.points) || 1);
+      });
+      const fullName = formatFullName(r);
+      const safeName = fullName.replace(/'/g, "\'");
+      const safeSub = `${r.classroom ? r.classroom + ' • ' : ''}คะแนน ${sc}/${maxTotal}`;
+      return `
+        <div class="border dark:border-slate-700 rounded-xl p-3.5 bg-slate-50/70 dark:bg-slate-800/60 flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">ผู้ผ่านการทำแบบทดสอบ</div>
+            <div class="text-sm font-bold mt-1 text-indigo-700 dark:text-indigo-300">${escapeHtml(fullName)} ${r.classroom ? `<span class="text-xs font-normal text-slate-500">(${escapeHtml(r.classroom)})</span>` : ''}</div>
+            <div class="text-xs text-slate-500 mt-0.5">คะแนนที่ได้: <b>${sc} / ${maxTotal}</b></div>
+          </div>
+          <button type="button" onclick="openManualCertForStudent('${safeName}', 'ผู้ผ่านการทำแบบทดสอบ', '${safeSub.replace(/'/g, "\'")}')"
+            class="w-full py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white">
+            🖨️ พิมพ์ใบประกาศ
+          </button>
+        </div>
+      `;
+    }).join('');
+    return;
+  }
+
+  if (sType === 'satisfaction') {
+    if (secTitle) secTitle.textContent = '🏅 เกียรติบัตร / ใบขอบคุณผู้จัดกิจกรรมหรือผู้ประเมิน (A4 แนวนอน)';
+    if (secDesc) secDesc.textContent = 'โหมดแบบประเมินความพึงพอใจไม่ได้ใช้ระบบคะแนนโหวตเพื่อน — สามารถพิมพ์เกียรติบัตรหรือใบขอบคุณได้ทันที';
+    if (allBtn) allBtn.classList.add('hidden');
+
+    const respCnt = (dashboardCache?.responses || []).length;
+    container.innerHTML = `
+      <div class="col-span-full border dark:border-slate-700 rounded-xl p-4 bg-slate-50/70 dark:bg-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-bold text-indigo-700 dark:text-indigo-300">พิมพ์เกียรติบัตร / ใบขอบคุณแบบกำหนดชื่อเอง</div>
+          <div class="text-xs text-slate-500 mt-0.5">มีผู้ส่งแบบประเมินแล้ว ${respCnt} รายการ • ระบุชื่อผู้รับบนเกียรติบัตรได้ทันที</div>
+        </div>
+        <button type="button" onclick="openCustomSatisfactionCert()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white shrink-0">
+          🖨️ สร้าง/พิมพ์เกียรติบัตร
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  if (allBtn) {
+    allBtn.classList.remove('hidden');
+    allBtn.textContent = '🖨️ พิมพ์เกียรติบัตรทั้งหมดทุกข้อ';
+  }
+  if (secTitle) secTitle.textContent = '🏆 ออกเกียรติบัตรผู้ได้รับคะแนนโหวตสูงสุดแต่ละด้าน (A4 แนวนอน • 1 แผ่นต่อ 1 คน)';
+  if (secDesc) secDesc.textContent = 'หากมีผู้ได้คะแนนอันดับ 1 เสมอกันหลายคน ระบบจะแยกเป็นเกียรติบัตรคนละ 1 แผ่นให้อัตโนมัติ';
+
   container.innerHTML = topByQuestion.map((item, idx) => {
     const hasWinner = item.score > 0 && item.winnerObjs.length > 0;
     const displayNames = hasWinner
@@ -1111,6 +1183,25 @@ function renderCertificatesTab(topByQuestion) {
       </div>
     `;
   }).join('');
+}
+
+function openManualCertForStudent(recipientName, badgeTitle, reasonText) {
+  const customItem = {
+    badgeTitle: badgeTitle || 'เกียรติบัตร',
+    question: reasonText || (dashboardCache?.settings?.title || ''),
+    winnerObjs: [{ nickname: recipientName, student: null }]
+  };
+  renderCertModalSheets([customItem], `🏅 ${badgeTitle}: ${recipientName}`);
+}
+
+function openCustomSatisfactionCert() {
+  const name = prompt('กรอกชื่อ-นามสกุลผู้รับเกียรติบัตร / ใบขอบคุณ:');
+  if (!name || !name.trim()) return;
+  openManualCertForStudent(
+    name.trim(),
+    'ใบขอบคุณและเกียรติบัตร',
+    dashboardCache?.settings?.title || 'แบบประเมินความพึงพอใจ'
+  );
 }
 
 const CERT_BUILDER_STORAGE_KEY = 'who_is_it_cert_builder_v1';
