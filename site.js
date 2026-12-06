@@ -845,6 +845,9 @@ function renderQuestions() {
   const container = document.getElementById('questionsList');
   container.innerHTML = '';
   const sType = appData.config.sessionType || 'who_is_it';
+  if (sType === 'satisfaction' && typeof syncSatAntiSpamUI === 'function') {
+    setTimeout(syncSatAntiSpamUI, 0);
+  }
   const isTextMode = sType === 'who_is_it' && Boolean(appData.config.allowTextAnswer);
   const hidePeerSearch = sType !== 'who_is_it' || isTextMode;
 
@@ -1187,9 +1190,9 @@ async function submitForm() {
       if (appData.config.satRequirePin) {
         const pinVal = getSatPinInputValue();
         if (!pinVal) {
-          showToast('กรุณากรอกรหัส PIN ยืนยันสิทธิ์ก่อนส่งแบบประเมิน', true);
           btn.disabled = false;
           btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          openSatVerifyPopup();
           return;
         }
         const { data: pinOk, error: pinRpcErr } = await db.rpc('verify_satisfaction_pin', {
@@ -1221,11 +1224,9 @@ async function submitForm() {
       if (appData.config.satRequireCoupon) {
         const codeVal = getSatCouponInputValue();
         if (!codeVal) {
-          const bCard = document.getElementById('satBottomVerifyCard');
-          if (bCard && !bCard.classList.contains('hidden')) bCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          showToast('กรุณากรอกรหัสสุ่มใช้ครั้งเดียว (Coupon Code) ก่อนส่ง', true);
           btn.disabled = false;
           btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          openSatVerifyPopup();
           return;
         }
         const validCoupons = Array.isArray(appData.config.satCoupons) ? appData.config.satCoupons.map(c => String(c).toUpperCase()) : [];
@@ -2217,6 +2218,7 @@ function startSatisfactionDirect() {
   if (submitBtnEl) submitBtnEl.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
   setupSatisfactionRoomUI();
   renderQuestions();
+  syncSatAntiSpamUI();
   updateProgress();
   document.getElementById('step1').classList.add('hidden');
   document.getElementById('step2').classList.remove('hidden');
@@ -2275,39 +2277,81 @@ function computeSimpleDeviceFingerprint() {
   }
 }
 
+let satPopupAutoSubmitPending = false;
+
 function syncSatVerifyInputs(source, kind) {
   if (kind === 'pin') {
     const topEl = document.getElementById('satVerifyPinInput');
-    const botEl = document.getElementById('satBottomPinInput');
-    if (source === 'top' && topEl && botEl) botEl.value = topEl.value;
-    if (source === 'bottom' && topEl && botEl) topEl.value = botEl.value;
+    const popEl = document.getElementById('satPopupPinInput');
+    if (source === 'top' && topEl && popEl) popEl.value = topEl.value;
+    if (source === 'popup' && topEl && popEl) topEl.value = popEl.value;
   } else if (kind === 'coupon') {
     const topEl = document.getElementById('satVerifyCouponInput');
-    const botEl = document.getElementById('satBottomCouponInput');
-    if (source === 'top' && topEl && botEl) botEl.value = topEl.value;
-    if (source === 'bottom' && topEl && botEl) topEl.value = botEl.value;
+    const popEl = document.getElementById('satPopupCouponInput');
+    if (source === 'top' && topEl && popEl) popEl.value = topEl.value;
+    if (source === 'popup' && topEl && popEl) topEl.value = popEl.value;
   }
 }
 
 function getSatPinInputValue() {
   const vTop = (document.getElementById('satVerifyPinInput')?.value || '').trim();
-  const vBot = (document.getElementById('satBottomPinInput')?.value || '').trim();
-  return vBot || vTop;
+  const vPop = (document.getElementById('satPopupPinInput')?.value || '').trim();
+  return vPop || vTop;
 }
 
 function getSatCouponInputValue() {
   const vTop = (document.getElementById('satVerifyCouponInput')?.value || '').trim().toUpperCase();
-  const vBot = (document.getElementById('satBottomCouponInput')?.value || '').trim().toUpperCase();
-  return vBot || vTop;
+  const vPop = (document.getElementById('satPopupCouponInput')?.value || '').trim().toUpperCase();
+  return vPop || vTop;
+}
+
+function openSatVerifyPopup() {
+  const modal = document.getElementById('satVerifyPopupModal');
+  if (!modal) return;
+  const needPin = Boolean(appData.config.satRequirePin);
+  const needCoup = Boolean(appData.config.satRequireCoupon);
+  document.getElementById('satPopupPinWrap')?.classList.toggle('hidden', !needPin);
+  document.getElementById('satPopupCouponWrap')?.classList.toggle('hidden', !needCoup);
+  satPopupAutoSubmitPending = true;
+  modal.classList.remove('hidden');
+  setTimeout(() => {
+    if (needCoup) {
+      document.getElementById('satPopupCouponInput')?.focus();
+    } else if (needPin) {
+      document.getElementById('satPopupPinInput')?.focus();
+    }
+  }, 50);
+}
+
+function closeSatVerifyModal() {
+  satPopupAutoSubmitPending = false;
+  document.getElementById('satVerifyPopupModal')?.classList.add('hidden');
+}
+
+function confirmSatVerifyPopup() {
+  const needPin = Boolean(appData.config.satRequirePin);
+  const needCoup = Boolean(appData.config.satRequireCoupon);
+  const pinVal = getSatPinInputValue();
+  const codeVal = getSatCouponInputValue();
+
+  if (needPin && !pinVal) {
+    return showToast('กรุณากรอกรหัส PIN ยืนยันสิทธิ์ก่อน', true);
+  }
+  if (needCoup && !codeVal) {
+    return showToast('กรุณากรอกรหัสสุ่มใช้ครั้งเดียว (Coupon Code) ก่อน', true);
+  }
+
+  document.getElementById('satVerifyPopupModal')?.classList.add('hidden');
+  if (satPopupAutoSubmitPending) {
+    satPopupAutoSubmitPending = false;
+    submitForm();
+  }
 }
 
 function syncSatAntiSpamUI() {
   const verifyBox = document.getElementById('satAntiSpamVerifyBox');
   const pinWrap = document.getElementById('satVerifyPinWrap');
   const coupWrap = document.getElementById('satVerifyCouponWrap');
-  const bottomCard = document.getElementById('satBottomVerifyCard');
-  const bottomPinWrap = document.getElementById('satBottomPinWrap');
-  const bottomCoupWrap = document.getElementById('satBottomCouponWrap');
   const lockAlert = document.getElementById('satDeviceLockedAlert');
   const submitBtn = document.getElementById('submitBtn');
 
@@ -2317,9 +2361,6 @@ function syncSatAntiSpamUI() {
   if (verifyBox) verifyBox.classList.toggle('hidden', !hasVerify);
   if (pinWrap) pinWrap.classList.toggle('hidden', !needPin);
   if (coupWrap) coupWrap.classList.toggle('hidden', !needCoup);
-  if (bottomCard) bottomCard.classList.toggle('hidden', !hasVerify);
-  if (bottomPinWrap) bottomPinWrap.classList.toggle('hidden', !needPin);
-  if (bottomCoupWrap) bottomCoupWrap.classList.toggle('hidden', !needCoup);
 
   const isLocked = Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
   if (lockAlert) {
