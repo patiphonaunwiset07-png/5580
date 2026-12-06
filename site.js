@@ -1,3 +1,42 @@
+// เรียงลำดับห้องเรียนตามระดับชั้น: อ. -> ป. -> ม.1..ม.6 -> ปวช.1..ปวช.3 -> ปวส.1..ปวส.2 -> อื่นๆ
+function parseClassroomSortKey(room) {
+  const s = String(room || '').trim();
+  const normalized = s.replace(/\s+/g, '');
+  let group = 99;
+  let rest = normalized;
+
+  if (/^อ\.?/i.test(normalized)) {
+    group = 1;
+    rest = normalized.replace(/^อ\.?/i, '');
+  } else if (/^ปวช\.?/i.test(normalized)) {
+    group = 4;
+    rest = normalized.replace(/^ปวช\.?/i, '');
+  } else if (/^ปวส\.?/i.test(normalized)) {
+    group = 5;
+    rest = normalized.replace(/^ปวส\.?/i, '');
+  } else if (/^ป\.?/i.test(normalized)) {
+    group = 2;
+    rest = normalized.replace(/^ป\.?/i, '');
+  } else if (/^ม\.?/i.test(normalized)) {
+    group = 3;
+    rest = normalized.replace(/^ม\.?/i, '');
+  }
+
+  const m = rest.match(/^(\d+)(?:\s*\/\s*(\d+))?/);
+  const grade = m ? parseInt(m[1], 10) : 999;
+  const section = (m && m[2]) ? parseInt(m[2], 10) : 999;
+  return { group, grade, section, raw: s };
+}
+
+function compareClassrooms(a, b) {
+  const kA = parseClassroomSortKey(a);
+  const kB = parseClassroomSortKey(b);
+  if (kA.group !== kB.group) return kA.group - kB.group;
+  if (kA.grade !== kB.grade) return kA.grade - kB.grade;
+  if (kA.section !== kB.section) return kA.section - kB.section;
+  return kA.raw.localeCompare(kB.raw, 'th', { numeric: true });
+}
+
 const db = window.supabaseClient;
 let activeSessionId = 1;
 function getDraftKey() { return `who_is_it_pro_draft_s${activeSessionId}`; }
@@ -241,7 +280,7 @@ async function fetchAllSurveyData(isInitial = false) {
     });
   }
 
-  const classrooms = Array.from(new Set(allStudents.map(s => s.classroom)));
+  const classrooms = Array.from(new Set(allStudents.map(s => s.classroom))).sort(compareClassrooms);
   const questions = (qRes.data || []).map(q => ({
     id: q.id,
     title: q.title,
@@ -507,7 +546,7 @@ function renderStudentDropdown(preserveStudentId = null, preserveNick = null) {
 
   // เรียงตามชั้น/ทับ แล้วตามเลขที่ เพื่อให้เส้นแบ่งกลุ่มชัดเจน
   appData.filteredStudents = [...appData.filteredStudents].sort((a, b) => {
-    if (a.classroom !== b.classroom) return a.classroom.localeCompare(b.classroom, 'th');
+    if (a.classroom !== b.classroom) return compareClassrooms(a.classroom, b.classroom);
     return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
   });
 

@@ -1,3 +1,42 @@
+// เรียงลำดับห้องเรียนตามระดับชั้น: อ. -> ป. -> ม.1..ม.6 -> ปวช.1..ปวช.3 -> ปวส.1..ปวส.2 -> อื่นๆ
+function parseClassroomSortKey(room) {
+  const s = String(room || '').trim();
+  const normalized = s.replace(/\s+/g, '');
+  let group = 99;
+  let rest = normalized;
+
+  if (/^อ\.?/i.test(normalized)) {
+    group = 1;
+    rest = normalized.replace(/^อ\.?/i, '');
+  } else if (/^ปวช\.?/i.test(normalized)) {
+    group = 4;
+    rest = normalized.replace(/^ปวช\.?/i, '');
+  } else if (/^ปวส\.?/i.test(normalized)) {
+    group = 5;
+    rest = normalized.replace(/^ปวส\.?/i, '');
+  } else if (/^ป\.?/i.test(normalized)) {
+    group = 2;
+    rest = normalized.replace(/^ป\.?/i, '');
+  } else if (/^ม\.?/i.test(normalized)) {
+    group = 3;
+    rest = normalized.replace(/^ม\.?/i, '');
+  }
+
+  const m = rest.match(/^(\d+)(?:\s*\/\s*(\d+))?/);
+  const grade = m ? parseInt(m[1], 10) : 999;
+  const section = (m && m[2]) ? parseInt(m[2], 10) : 999;
+  return { group, grade, section, raw: s };
+}
+
+function compareClassrooms(a, b) {
+  const kA = parseClassroomSortKey(a);
+  const kB = parseClassroomSortKey(b);
+  if (kA.group !== kB.group) return kA.group - kB.group;
+  if (kA.grade !== kB.grade) return kA.grade - kB.grade;
+  if (kA.section !== kB.section) return kA.section - kB.section;
+  return kA.raw.localeCompare(kB.raw, 'th', { numeric: true });
+}
+
 const db = window.supabaseClient;
 
 function splitPrefixFromName(rawName) {
@@ -740,7 +779,7 @@ async function loadDashboard(isRealtime = false) {
     const useNickname = settings.use_nickname !== false;
 
     // อัปเดตตัวเลือกห้องเรียน
-    const classrooms = Array.from(new Set(allStudents.map(s => s.classroom || 'ทั่วไป')));
+    const classrooms = Array.from(new Set(allStudents.map(s => s.classroom || 'ทั่วไป'))).sort(compareClassrooms);
     const roomFilterEl = document.getElementById('adminClassroomFilter');
     const currentRoom = roomFilterEl.value || 'ALL';
     roomFilterEl.innerHTML = '<option value="ALL">ทั้งหมดทุกชั้น/ทับ</option>';
@@ -1272,7 +1311,7 @@ function renderFilteredResponses() {
   const list = [...rawList].sort((a, b) => {
     const rA = a.classroom || 'ทั่วไป';
     const rB = b.classroom || 'ทั่วไป';
-    if (rA !== rB) return rA.localeCompare(rB, 'th');
+    if (rA !== rB) return compareClassrooms(rA, rB);
     return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
   });
 
@@ -1401,7 +1440,7 @@ function renderRoomPills() {
   const allSt = dashboardCache.allStudents || [];
   const allResp = dashboardCache.allResponses || [];
   const selectedRoom = dashboardCache.selectedRoom || 'ALL';
-  const rooms = Array.from(new Set(allSt.map(s => s.classroom || 'ทั่วไป')));
+  const rooms = Array.from(new Set(allSt.map(s => s.classroom || 'ทั่วไป'))).sort(compareClassrooms);
 
   const stWrap = document.getElementById('studentRoomPillsWrap');
   if (stWrap) {
@@ -1511,7 +1550,7 @@ function renderStudentsManageTable(students) {
   const sorted = [...(students || [])].sort((a, b) => {
     const rA = a.classroom || 'ทั่วไป';
     const rB = b.classroom || 'ทั่วไป';
-    if (rA !== rB) return rA.localeCompare(rB, 'th');
+    if (rA !== rB) return compareClassrooms(rA, rB);
     return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
   });
   currentDisplayedStudents = sorted;
@@ -1820,7 +1859,7 @@ function openPinCardsModal() {
   const sorted = [...dashboardCache.students].sort((a, b) => {
     const rA = a.classroom || 'ทั่วไป';
     const rB = b.classroom || 'ทั่วไป';
-    if (rA !== rB) return rA.localeCompare(rB, 'th');
+    if (rA !== rB) return compareClassrooms(rA, rB);
     return (parseInt(a.no) || 9999) - (parseInt(b.no) || 9999);
   });
 
@@ -1958,7 +1997,7 @@ function openIndividualPdfModal(preselectResponseId = null) {
   if (!sel) return;
 
   const sortedResponses = [...dashboardCache.responses].sort((a, b) => {
-    const rCmp = (a.classroom || '').localeCompare(b.classroom || '', 'th');
+    const rCmp = compareClassrooms(a.classroom || '', b.classroom || '');
     if (rCmp !== 0) return rCmp;
     return (parseInt(a.no, 10) || 9999) - (parseInt(b.no, 10) || 9999);
   });
@@ -2003,7 +2042,7 @@ function renderIndividualSheetsPreview() {
   }
 
   const sortedResponses = [...dashboardCache.responses].sort((a, b) => {
-    const rCmp = (a.classroom || '').localeCompare(b.classroom || '', 'th');
+    const rCmp = compareClassrooms(a.classroom || '', b.classroom || '');
     if (rCmp !== 0) return rCmp;
     return (parseInt(a.no, 10) || 9999) - (parseInt(b.no, 10) || 9999);
   });
@@ -3238,23 +3277,35 @@ let activeMasterRoomFilter = 'ALL';
 async function loadMasterRoster() {
   const metaEl = document.getElementById('masterPullMetaText');
   try {
-    const { data, error } = await db
-      .from('school_students')
-      .select('*')
-      .order('classroom', { ascending: true })
-      .order('id', { ascending: true });
+    const allRows = [];
+    const pageSize = 1000;
+    let from = 0;
 
-    if (error) {
-      if (metaEl) {
-        metaEl.textContent = 'ยังไม่ได้สร้างตารางคลังกลาง (school_students) ใน Supabase กรุณารัน SQL อัปเดตก่อนใช้งาน';
+    while (true) {
+      const { data, error } = await db
+        .from('school_students')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
+
+      if (error) {
+        if (metaEl) {
+          metaEl.textContent = 'ยังไม่ได้สร้างตารางคลังกลาง (school_students) ใน Supabase กรุณารัน SQL อัปเดตก่อนใช้งาน';
+        }
+        masterRosterCache = [];
+        renderMasterPullOptions();
+        renderMasterRosterTable();
+        return;
       }
-      masterRosterCache = [];
-      renderMasterPullOptions();
-      renderMasterRosterTable();
-      return;
+
+      if (data && data.length > 0) {
+        allRows.push(...data);
+      }
+      if (!data || data.length < pageSize) break;
+      from += pageSize;
     }
 
-    masterRosterCache = data || [];
+    masterRosterCache = allRows;
     renderMasterPullOptions();
     renderMasterRosterTable();
   } catch (err) {
@@ -3270,7 +3321,7 @@ function renderMasterPullOptions() {
     const r = (s.classroom || 'ทั่วไป').trim();
     roomCounts[r] = (roomCounts[r] || 0) + 1;
   });
-  const rooms = Object.keys(roomCounts).sort((a, b) => a.localeCompare(b, 'th'));
+  const rooms = Object.keys(roomCounts).sort(compareClassrooms);
 
   if (metaEl) {
     if (masterRosterCache.length === 0) {
@@ -3613,7 +3664,7 @@ function renderMasterRosterTable() {
     const r = (s.classroom || 'ทั่วไป').trim();
     roomCounts[r] = (roomCounts[r] || 0) + 1;
   });
-  const rooms = Object.keys(roomCounts).sort((a, b) => a.localeCompare(b, 'th'));
+  const rooms = Object.keys(roomCounts).sort(compareClassrooms);
 
   if (pillsWrap) {
     const pillBtn = (val, label) => {
@@ -3632,7 +3683,7 @@ function renderMasterRosterTable() {
     .sort((a, b) => {
       const rA = a.classroom || 'ทั่วไป';
       const rB = b.classroom || 'ทั่วไป';
-      if (rA !== rB) return rA.localeCompare(rB, 'th');
+      if (rA !== rB) return compareClassrooms(rA, rB);
       return (parseInt(a.no, 10) || 9999) - (parseInt(b.no, 10) || 9999);
     });
 
