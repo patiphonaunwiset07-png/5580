@@ -1551,18 +1551,30 @@ function renderCertModalSheets(items, modalTitle) {
   const schoolName = (document.getElementById('certSchoolNameInput')?.value || cfg.schoolName || '').trim();
   const todayStr = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
 
+  const sType = getActiveSessionType();
   const sheets = [];
   items.forEach(item => {
-    if (!item || !item.score || !item.winnerObjs || item.winnerObjs.length === 0) return;
+    if (!item || !item.winnerObjs || item.winnerObjs.length === 0) return;
+    if (sType === 'who_is_it' && (!item.score || item.score <= 0)) return;
     item.winnerObjs.forEach(w => {
       const info = getCertificateRecipientDisplay(w);
+      const badgeLabel = sType === 'quiz'
+        ? `${item.badgeTitle} (${item.question})`
+        : sType === 'satisfaction'
+          ? `${item.badgeTitle} — ${item.question}`
+          : item.badgeTitle;
+      const scoreDisplay = sType === 'quiz'
+        ? `${item.question}`
+        : sType === 'satisfaction'
+          ? 'ผู้ประเมิน / ผู้ร่วมกิจกรรม'
+          : item.score;
       sheets.push(
         buildSingleCertificateHtml(
           info.fullName,
           info.roomText,
-          item.badgeTitle,
+          badgeLabel,
           item.question,
-          item.score,
+          scoreDisplay,
           cfg,
           signer,
           signerTitle,
@@ -1574,7 +1586,7 @@ function renderCertModalSheets(items, modalTitle) {
   });
 
   if (sheets.length === 0) {
-    showToast('ยังไม่มีผู้ได้รับคะแนนโหวตสำหรับออกเกียรติบัตร', true);
+    showToast(sType === 'quiz' ? 'ยังไม่มีข้อมูลผู้ทำแบบทดสอบสำหรับออกใบประกาศ' : sType === 'satisfaction' ? 'ยังไม่มีรายชื่อผู้รับเกียรติบัตร' : 'ยังไม่มีผู้ได้รับคะแนนโหวตสำหรับออกเกียรติบัตร', true);
     return;
   }
 
