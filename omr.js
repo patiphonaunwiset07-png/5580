@@ -400,16 +400,33 @@ function printOmrSheets(includeRefOnly = false) {
 
   const maxNo = omrGetMaxNo(roomStudents);
   const maxSelect = dashboardCache?.settings?.max_select || 3;
-  const sessionTitle = dashboardCache?.settings?.title || 'แบบสอบถามใครเอ่ย';
+  const defaultTitle = sType === 'quiz'
+    ? 'แบบทดสอบออนไลน์'
+    : sType === 'satisfaction'
+      ? 'แบบประเมินความพึงพอใจ'
+      : 'แบบสอบถามใครเอ่ย';
+  const sessionTitle = dashboardCache?.settings?.title || defaultTitle;
 
   const pages = [];
   if (includeRefOnly) {
+    if (sType !== 'who_is_it') {
+      return showToast('โหมดนี้ไม่มีใบโพยเลขที่เพื่อนครับ', true);
+    }
     pages.push(buildPeerReferenceSheetHtml(room, roomStudents, sessionTitle));
   } else {
-    if (includeRef) {
+    if (sType === 'who_is_it' && includeRef) {
       pages.push(buildPeerReferenceSheetHtml(room, roomStudents, sessionTitle));
     }
-    if (mode === 'per_student') {
+    if (sType === 'satisfaction') {
+      pages.push(buildOmrSheetSvg({
+        sessionTitle,
+        classroom: '',
+        student: null,
+        questions: activeQuestions,
+        maxNo,
+        maxSelect
+      }));
+    } else if (mode === 'per_student') {
       roomStudents.forEach(st => {
         pages.push(buildOmrSheetSvg({
           sessionTitle,
@@ -444,11 +461,21 @@ function printOmrSheets(includeRefOnly = false) {
   }
   pageStyle.textContent = '@page { size: A4 portrait; margin: 0; }';
 
+  const prevDocTitle = document.title;
+  const pdfPrefix = sType === 'quiz'
+    ? 'กระดาษคำตอบแบบทดสอบ'
+    : sType === 'satisfaction'
+      ? 'แบบประเมินความพึงพอใจ'
+      : (includeRefOnly ? 'โพยเลขที่เพื่อน' : 'ใบฝนคำตอบใครเอ่ย');
+  const roomSuffix = (sType !== 'satisfaction' && room) ? ` - ${room}` : '';
+  document.title = `${pdfPrefix} - ${sessionTitle}${roomSuffix}`;
+
   document.body.classList.add('printing-omr');
   const cleanup = () => {
     document.body.classList.remove('printing-omr');
     if (pageStyle) pageStyle.textContent = '';
     printRoot.innerHTML = '';
+    document.title = prevDocTitle;
     window.removeEventListener('afterprint', cleanup);
   };
   window.addEventListener('afterprint', cleanup);

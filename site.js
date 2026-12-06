@@ -270,6 +270,12 @@ async function fetchAllSurveyData(isInitial = false) {
 
   document.getElementById('siteTitle').textContent = settings.site_title;
   document.getElementById('siteSubtitle').textContent = settings.site_subtitle;
+  const modeDocPrefix = settings.session_type === 'quiz'
+    ? 'แบบทดสอบออนไลน์'
+    : settings.session_type === 'satisfaction'
+      ? 'แบบประเมินความพึงพอใจ'
+      : 'แบบสอบถามใครเอ่ย';
+  document.title = settings.site_title ? `${settings.site_title} - ${modeDocPrefix}` : modeDocPrefix;
 
   const prevStudentsById = new Map(appData.allStudents.map(s => [s.id, s]));
 

@@ -1649,10 +1649,21 @@ function printCurrentCertificates() {
   }
   pageStyle.textContent = '@page { size: A4 landscape; margin: 0; }';
 
+  const prevCertDocTitle = document.title;
+  const certSType = getActiveSessionType();
+  const certPrefix = certSType === 'quiz'
+    ? 'ใบประกาศผลสอบ'
+    : certSType === 'satisfaction'
+      ? 'เกียรติบัตรผู้ประเมิน'
+      : 'เกียรติบัตรดีเด่น';
+  const certSessTitle = (dashboardCache?.settings?.title || '').trim();
+  document.title = certSessTitle ? `${certPrefix} - ${certSessTitle}` : certPrefix;
+
   document.body.classList.add('printing-certs');
   const cleanup = () => {
     document.body.classList.remove('printing-certs');
     if (pageStyle) pageStyle.textContent = '';
+    document.title = prevCertDocTitle;
     window.removeEventListener('afterprint', cleanup);
   };
   window.addEventListener('afterprint', cleanup);
@@ -4708,5 +4719,15 @@ function syncAdminTabsByMode() {
         : '⭐ โหมดแบบประเมินความพึงพอใจ (OMR): ใบฝนจะสร้างระดับคะแนน 5–1 แบบไม่ระบุชื่อ และสแกนเก็บผลเข้าระบบได้ทันที';
     }
   }
+  const modeLabel = sType === 'quiz'
+    ? 'แบบทดสอบออนไลน์'
+    : sType === 'satisfaction'
+      ? 'แบบประเมินความพึงพอใจ'
+      : 'แบบสอบถามใครเอ่ย';
+  const curTitle = (dashboardCache?.settings?.title || '').trim();
+  document.title = curTitle
+    ? `ระบบจัดการครู Pro - ${modeLabel} (${curTitle})`
+    : `ระบบจัดการครู Pro - ${modeLabel}`;
+
   if (typeof refreshOmrTab === 'function') refreshOmrTab();
 }
