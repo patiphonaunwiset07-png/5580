@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v99-sync-user-roles-and-email-lookup';
+const CACHE_NAME = 'who-is-it-v101-full-audit-fix';
 const ASSETS = [
   './',
   './index.html',

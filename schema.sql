@@ -781,3 +781,36 @@ $$;
 grant execute on function public.get_auth_user_id_by_email(text) to authenticated;
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- อัปเดตสิทธิ์คลังรายชื่อกลาง (school_students) ให้รองรับ staff_admin ด้วย (v101)
+-- ==============================================================================
+create or replace function public.is_master_roster_manager()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.user_roles
+    where user_id = auth.uid()
+      and role in ('super_admin', 'staff_admin')
+      and is_active = true
+  );
+$$;
+
+grant execute on function public.is_master_roster_manager() to authenticated;
+
+drop policy if exists "Super admin insert master roster" on public.school_students;
+create policy "Super admin insert master roster" on public.school_students
+  for insert to authenticated
+  with check (public.is_master_roster_manager());
+
+drop policy if exists "Super admin delete master roster" on public.school_students;
+create policy "Super admin delete master roster" on public.school_students
+  for delete to authenticated
+  using (public.is_master_roster_manager());
+
+notify pgrst, 'reload schema';

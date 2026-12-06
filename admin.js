@@ -85,43 +85,6 @@ const DEFAULT_STARTER_QUESTIONS = [
 let currentAdminRole = 'teacher'; // 'super_admin' | 'teacher'
 let allTeachersCache = [];
 
-async function resolveUserRoleAndUI(user) {
-  if (!user?.id) return 'teacher';
-  try {
-    let { data: roleRow, error } = await db
-      .from('user_roles')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    // หากยังไม่มีแถวสิทธิ์ของผู้ใช้นี้ใน user_roles ให้พยายามสร้างให้อัตโนมัติ
-    if (!roleRow) {
-      const { data: inserted } = await db
-        .from('user_roles')
-        .upsert([{
-          user_id: user.id,
-          email: (user.email || '').trim().toLowerCase(),
-          full_name: (user.email || '').split('@')[0],
-          role: 'super_admin',
-          is_active: true
-        }], { onConflict: 'user_id' })
-        .select()
-        .maybeSingle();
-      if (inserted) roleRow = inserted;
-    }
-
-    if (roleRow && roleRow.is_active === false) {
-      await db.auth.signOut();
-      alert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ');
-      location.reload();
-      return null;
-    }
-
-    currentAdminRole = roleRow?.role || 'teacher';
-  } catch (e) {
-    currentAdminRole = 'teacher';
-  }
-
 const ROLE_META = {
   super_admin: {
     label: '👑 ผู้ดูแลระบบสูงสุด',
@@ -217,6 +180,43 @@ function applyRolePermissionsToUI() {
     if (el) el.classList.toggle('hidden', isViewer);
   });
 }
+
+async function resolveUserRoleAndUI(user) {
+  if (!user?.id) return 'teacher';
+  try {
+    let { data: roleRow, error } = await db
+      .from('user_roles')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    // หากยังไม่มีแถวสิทธิ์ของผู้ใช้นี้ใน user_roles ให้พยายามสร้างให้อัตโนมัติ
+    if (!roleRow) {
+      const { data: inserted } = await db
+        .from('user_roles')
+        .upsert([{
+          user_id: user.id,
+          email: (user.email || '').trim().toLowerCase(),
+          full_name: (user.email || '').split('@')[0],
+          role: 'super_admin',
+          is_active: true
+        }], { onConflict: 'user_id' })
+        .select()
+        .maybeSingle();
+      if (inserted) roleRow = inserted;
+    }
+
+    if (roleRow && roleRow.is_active === false) {
+      await db.auth.signOut();
+      alert('บัญชีนี้ถูกระงับการใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ');
+      location.reload();
+      return null;
+    }
+
+    currentAdminRole = roleRow?.role || 'teacher';
+  } catch (e) {
+    currentAdminRole = 'teacher';
+  }
 
   applyRolePermissionsToUI();
   if (canManageAccounts()) {
@@ -4375,7 +4375,7 @@ async function updateMasterStudentField(id, field, value) {
 }
 
 async function deleteMasterStudent(id) {
-  if (currentAdminRole !== 'super_admin') return;
+  if (!canManageMasterRoster()) return;
   if (!confirm('ยืนยันลบรายชื่อนี้ออกจากคลังกลาง?')) return;
   const { error } = await db.from('school_students').delete().eq('id', id);
   if (error) return showToast('ลบไม่สำเร็จ: ' + error.message, true);
@@ -4384,7 +4384,7 @@ async function deleteMasterStudent(id) {
 }
 
 async function clearMasterRosterAll() {
-  if (currentAdminRole !== 'super_admin') return;
+  if (!canManageMasterRoster()) return;
   if (!confirm('ยืนยันล้างรายชื่อทั้งหมดในคลังกลางของโรงเรียน? (รายชื่อที่ดึงไปอยู่ในแต่ละรอบแล้วจะยังคงอยู่)')) return;
   const { error } = await db.from('school_students').delete().neq('id', 0);
   if (error) return showToast('ล้างคลังกลางไม่สำเร็จ: ' + error.message, true);
