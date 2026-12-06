@@ -1010,6 +1010,22 @@ async function loadDashboard(isRealtime = false) {
       if (useNickEl) useNickEl.checked = settings.use_nickname !== false;
       const showQuizEl = document.getElementById('set_showQuizResult');
       if (showQuizEl) showQuizEl.checked = settings.show_quiz_result !== false;
+      const satLockEl = document.getElementById('set_satLockDevice');
+      if (satLockEl) satLockEl.checked = settings.sat_lock_device !== false;
+      const satFpEl = document.getElementById('set_satUseFingerprint');
+      if (satFpEl) satFpEl.checked = Boolean(settings.sat_use_fingerprint);
+      const satPinEl = document.getElementById('set_satRequirePin');
+      if (satPinEl) satPinEl.checked = Boolean(settings.sat_require_pin);
+      const satCoupEl = document.getElementById('set_satRequireCoupon');
+      if (satCoupEl) satCoupEl.checked = Boolean(settings.sat_require_coupon);
+      const satMinEl = document.getElementById('set_satMinSeconds');
+      if (satMinEl) satMinEl.value = Number(settings.sat_min_seconds) || 0;
+      const satCoupTxt = document.getElementById('set_satCouponsTextarea');
+      if (satCoupTxt) {
+        const arr = Array.isArray(settings.sat_coupons_json) ? settings.sat_coupons_json : [];
+        satCoupTxt.value = arr.join(', ');
+      }
+      if (typeof toggleSatCouponBox === 'function') toggleSatCouponBox();
       const allowStatsEl = document.getElementById('set_allowMyStats');
       if (allowStatsEl) allowStatsEl.checked = settings.allow_my_stats !== false;
       const closeAtEl = document.getElementById('set_closeAt');
@@ -3097,6 +3113,12 @@ async function saveAdminSettings() {
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
       show_quiz_result: document.getElementById('set_showQuizResult') ? document.getElementById('set_showQuizResult').checked : true,
+      sat_lock_device: document.getElementById('set_satLockDevice') ? document.getElementById('set_satLockDevice').checked : true,
+      sat_use_fingerprint: document.getElementById('set_satUseFingerprint') ? document.getElementById('set_satUseFingerprint').checked : false,
+      sat_require_pin: document.getElementById('set_satRequirePin') ? document.getElementById('set_satRequirePin').checked : false,
+      sat_require_coupon: document.getElementById('set_satRequireCoupon') ? document.getElementById('set_satRequireCoupon').checked : false,
+      sat_min_seconds: Math.max(0, Math.min(300, Number(document.getElementById('set_satMinSeconds')?.value) || 0)),
+      sat_coupons_json: parseSatCouponsFromTextarea(),
       close_at: document.getElementById('set_closeAt')?.value ? new Date(document.getElementById('set_closeAt').value).toISOString() : null,
       allow_text_answer: document.getElementById('set_allowTextAnswer') ? document.getElementById('set_allowTextAnswer').checked : false,
       max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
@@ -4867,4 +4889,42 @@ async function deleteSelectedResponses() {
   } finally {
     if (btn) { btn.disabled = false; updateSelectedResponsesUI(); }
   }
+}
+
+function toggleSatCouponBox() {
+  const chk = document.getElementById('set_satRequireCoupon');
+  const box = document.getElementById('satCouponManagerBox');
+  if (box) box.classList.toggle('hidden', !chk?.checked);
+}
+
+function parseSatCouponsFromTextarea() {
+  const raw = (document.getElementById('set_satCouponsTextarea')?.value || '').trim();
+  if (!raw) return [];
+  return Array.from(new Set(
+    raw.split(/[\s,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean)
+  ));
+}
+
+function generateSatCoupons() {
+  const cnt = Math.max(1, Math.min(500, Number(document.getElementById('satCouponGenCount')?.value) || 30));
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const set = new Set();
+  while (set.size < cnt) {
+    let code = '';
+    for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+    set.add(code);
+  }
+  const list = Array.from(set);
+  const ta = document.getElementById('set_satCouponsTextarea');
+  if (ta) ta.value = list.join(', ');
+  showToast(`สุ่มรหัสใช้ครั้งเดียวจำนวน ${list.length} รหัสเรียบร้อย (อย่าลืมกดบันทึกการตั้งค่า)`);
+}
+
+function copySatCoupons() {
+  const list = parseSatCouponsFromTextarea();
+  if (!list.length) return showToast('ยังไม่มีรหัสให้คัดลอก กรุณากดสุ่มรหัสก่อน', true);
+  const text = list.map((c, i) => `${i + 1}. ${c}`).join('\n');
+  navigator.clipboard.writeText(text)
+    .then(() => showToast(`คัดลอกรหัสทั้ง ${list.length} รหัสเรียบร้อยแล้ว`))
+    .catch(() => showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกในช่องข้อความ', true));
 }

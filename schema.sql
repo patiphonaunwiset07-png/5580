@@ -635,3 +635,35 @@ alter table public.responses add column if not exists score numeric default null
 alter table public.responses add column if not exists max_score numeric default null;
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- อัปเดตระบบป้องกันการส่งซ้ำ/ปั่นยอดแบบประเมินความพึงพอใจ (v81)
+-- ==============================================================================
+alter table public.survey_sessions add column if not exists sat_lock_device boolean default true;
+alter table public.survey_sessions add column if not exists sat_use_fingerprint boolean default false;
+alter table public.survey_sessions add column if not exists sat_require_pin boolean default false;
+alter table public.survey_sessions add column if not exists sat_require_coupon boolean default false;
+alter table public.survey_sessions add column if not exists sat_min_seconds int default 0;
+alter table public.survey_sessions add column if not exists sat_coupons_json jsonb default '[]'::jsonb;
+
+alter table public.responses add column if not exists device_fingerprint text default '';
+alter table public.responses add column if not exists used_token text default '';
+
+create or replace function public.verify_satisfaction_pin(p_session_id bigint, p_pin text)
+returns boolean
+language sql
+security definer
+as $$
+  select exists (
+    select 1
+    from public.students
+    where session_id = p_session_id
+      and trim(coalesce(pin, '')) = trim(coalesce(p_pin, ''))
+      and trim(coalesce(pin, '')) <> ''
+  );
+$$;
+
+grant execute on function public.verify_satisfaction_pin(bigint, text) to anon, authenticated;
+
+notify pgrst, 'reload schema';

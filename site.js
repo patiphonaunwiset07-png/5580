@@ -265,7 +265,13 @@ async function fetchAllSurveyData(isInitial = false) {
     close_at: sessionRow.close_at || null,
     allow_text_answer: Boolean(sessionRow.allow_text_answer),
     session_type: sessionRow.session_type || 'who_is_it',
-    show_quiz_result: sessionRow.show_quiz_result !== false
+    show_quiz_result: sessionRow.show_quiz_result !== false,
+    sat_lock_device: sessionRow.sat_lock_device !== false,
+    sat_use_fingerprint: Boolean(sessionRow.sat_use_fingerprint),
+    sat_require_pin: Boolean(sessionRow.sat_require_pin),
+    sat_require_coupon: Boolean(sessionRow.sat_require_coupon),
+    sat_min_seconds: Number(sessionRow.sat_min_seconds) || 0,
+    sat_coupons_json: Array.isArray(sessionRow.sat_coupons_json) ? sessionRow.sat_coupons_json : []
   };
 
   document.getElementById('siteTitle').textContent = settings.site_title;
@@ -346,7 +352,13 @@ async function fetchAllSurveyData(isInitial = false) {
       closeAt: settings.close_at || null,
       allowTextAnswer: Boolean(settings.allow_text_answer),
       sessionType: settings.session_type || 'who_is_it',
-      showQuizResult: settings.show_quiz_result !== false
+      showQuizResult: settings.show_quiz_result !== false,
+      satLockDevice: settings.sat_lock_device !== false,
+      satUseFingerprint: Boolean(settings.sat_use_fingerprint),
+      satRequirePin: Boolean(settings.sat_require_pin),
+      satRequireCoupon: Boolean(settings.sat_require_coupon),
+      satMinSeconds: Number(settings.sat_min_seconds) || 0,
+      satCoupons: Array.isArray(settings.sat_coupons_json) ? settings.sat_coupons_json : []
     }
   };
 
@@ -1126,6 +1138,116 @@ async function submitForm() {
   btn.textContent = 'กำลังบันทึกข้อมูล...';
 
   try {
+    let satDeviceFp = '';
+    let satUsedToken = '';
+
+    if (sType === 'satisfaction') {
+      // 1. ล็อกเครื่อง (localStorage + Cookie)
+      if (appData.config.satLockDevice && hasSatLocalDeviceLock()) {
+        showToast('อุปกรณ์นี้ได้ส่งแบบประเมินรอบนี้ไปแล้ว ไม่สามารถส่งซ้ำได้', true);
+        btn.disabled = false;
+        btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+        return;
+      }
+
+      // 2. ตั้งเวลาขั้นต่ำก่อนส่ง (Anti-Spam Timer)
+      const minSec = Number(appData.config.satMinSeconds) || 0;
+      if (minSec > 0) {
+        const elapsedSec = Math.floor((Date.now() - satFormOpenedAtMs) / 1000);
+        if (elapsedSec < minSec) {
+          showToast(`กรุณาอ่านและประเมินอย่างน้อย ${minSec} วินาที (เหลืออีก ${minSec - elapsedSec} วินาที)`, true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+      }
+
+      // 3. ลายนิ้วมืออุปกรณ์ (Device Fingerprint)
+      if (appData.config.satUseFingerprint) {
+        satDeviceFp = computeSimpleDeviceFingerprint();
+        if (satDeviceFp) {
+          const { data: fpExist } = await db
+            .from('responses')
+            .select('id')
+            .eq('session_id', activeSessionId)
+            .eq('device_fingerprint', satDeviceFp)
+            .limit(1);
+          if (fpExist && fpExist.length > 0) {
+            setSatLocalDeviceLock();
+            syncSatAntiSpamUI();
+            showToast('ตรวจพบว่าอุปกรณ์นี้ส่งแบบประเมินรอบนี้ไปแล้ว', true);
+            return;
+          }
+        }
+      }
+
+      // 4. ยืนยันสิทธิ์ด้วยรหัส PIN (ไม่ผูกชื่อกับคำตอบ)
+      if (appData.config.satRequirePin) {
+        const pinVal = (document.getElementById('satVerifyPinInput')?.value || '').trim();
+        if (!pinVal) {
+          showToast('กรุณากรอกรหัส PIN ยืนยันสิทธิ์ก่อนส่งแบบประเมิน', true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+        const { data: pinOk, error: pinRpcErr } = await db.rpc('verify_satisfaction_pin', {
+          p_session_id: Number(activeSessionId),
+          p_pin: pinVal
+        });
+        if (pinRpcErr || !pinOk) {
+          showToast('รหัส PIN ไม่ถูกต้องหรือไม่พบในรายชื่อรอบนี้', true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+        satUsedToken = `pin:${pinVal}`;
+        const { data: pinUsed } = await db
+          .from('responses')
+          .select('id')
+          .eq('session_id', activeSessionId)
+          .eq('used_token', satUsedToken)
+          .limit(1);
+        if (pinUsed && pinUsed.length > 0) {
+          showToast('รหัส PIN นี้ใช้สิทธิ์ส่งแบบประเมินไปแล้ว', true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+      }
+
+      // 5. รหัสสุ่มใช้ครั้งเดียว (One-Time Coupon Code)
+      if (appData.config.satRequireCoupon) {
+        const codeVal = (document.getElementById('satVerifyCouponInput')?.value || '').trim().toUpperCase();
+        if (!codeVal) {
+          showToast('กรุณากรอกรหัสสุ่มใช้ครั้งเดียว (Coupon Code) ก่อนส่ง', true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+        const validCoupons = Array.isArray(appData.config.satCoupons) ? appData.config.satCoupons.map(c => String(c).toUpperCase()) : [];
+        if (!validCoupons.includes(codeVal)) {
+          showToast('รหัสสุ่มไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+        const coupToken = `coupon:${codeVal}`;
+        const { data: coupUsed } = await db
+          .from('responses')
+          .select('id')
+          .eq('session_id', activeSessionId)
+          .eq('used_token', coupToken)
+          .limit(1);
+        if (coupUsed && coupUsed.length > 0) {
+          showToast('รหัสสุ่มนี้ถูกใช้งานไปแล้ว ไม่สามารถใช้ซ้ำได้', true);
+          btn.disabled = false;
+          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          return;
+        }
+        satUsedToken = satUsedToken ? `${satUsedToken}|${coupToken}` : coupToken;
+      }
+    }
+
     if (sType === 'satisfaction' && satChosenRoom) {
       const { limit } = getSatisfactionRoomQuota(satChosenRoom);
       if (limit > 0) {
@@ -1136,7 +1258,9 @@ async function submitForm() {
           .eq('classroom', satChosenRoom);
         if (!cntErr && typeof liveCount === 'number' && liveCount >= limit) {
           if (appData.roomResponseCounts) appData.roomResponseCounts[satChosenRoom] = liveCount;
-          setupSatisfactionRoomUI();
+          satFormOpenedAtMs = Date.now();
+  setupSatisfactionRoomUI();
+  syncSatAntiSpamUI();
           showToast(`ห้อง ${satChosenRoom} ส่งแบบประเมินครบจำนวน ${limit} คนแล้ว ไม่สามารถส่งเพิ่มได้`, true);
           return;
         }
@@ -1177,11 +1301,16 @@ async function submitForm() {
       insertPayload.score = computedScore;
       insertPayload.max_score = computedMaxScore;
     }
+    if (sType === 'satisfaction') {
+      if (satDeviceFp) insertPayload.device_fingerprint = satDeviceFp;
+      if (satUsedToken) insertPayload.used_token = satUsedToken;
+    }
 
     const { error } = await db.from('responses').insert([insertPayload]);
 
     if (error) throw error;
 
+    if (sType === 'satisfaction' && appData.config.satLockDevice) setSatLocalDeviceLock();
     localStorage.removeItem(getDraftKey());
     document.getElementById('step2').classList.add('hidden');
     document.getElementById('progressContainer').classList.add('hidden');
@@ -2070,4 +2199,82 @@ function startSatisfactionDirect() {
   document.getElementById('step2').classList.remove('hidden');
   document.getElementById('progressContainer').classList.remove('hidden');
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+let satFormOpenedAtMs = Date.now();
+
+function getSatLocalLockKey() {
+  return `who_is_it_sat_done_s${activeSessionId}`;
+}
+
+function hasSatLocalDeviceLock() {
+  const key = getSatLocalLockKey();
+  if (localStorage.getItem(key) === '1') return true;
+  return document.cookie.split(';').some(c => c.trim().startsWith(`${key}=1`));
+}
+
+function setSatLocalDeviceLock() {
+  const key = getSatLocalLockKey();
+  try { localStorage.setItem(key, '1'); } catch (_) {}
+  try { document.cookie = `${key}=1; max-age=31536000; path=/; SameSite=Lax`; } catch (_) {}
+}
+
+function computeSimpleDeviceFingerprint() {
+  try {
+    const parts = [
+      navigator.userAgent || '',
+      navigator.language || '',
+      String(screen.width || 0) + 'x' + String(screen.height || 0),
+      String(screen.colorDepth || 0),
+      String(new Date().getTimezoneOffset()),
+      String(navigator.hardwareConcurrency || 0),
+      String(navigator.platform || '')
+    ];
+    try {
+      const c = document.createElement('canvas');
+      c.width = 160; c.height = 32;
+      const ctx = c.getContext('2d');
+      ctx.textBaseline = 'top';
+      ctx.font = '14px Arial';
+      ctx.fillStyle = '#4f46e5';
+      ctx.fillText('sat-fp-v81', 4, 4);
+      parts.push(c.toDataURL().slice(-64));
+    } catch (_) {}
+    const str = parts.join('|');
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'fp_' + (h >>> 0).toString(16).padStart(8, '0');
+  } catch (_) {
+    return '';
+  }
+}
+
+function syncSatAntiSpamUI() {
+  const verifyBox = document.getElementById('satAntiSpamVerifyBox');
+  const pinWrap = document.getElementById('satVerifyPinWrap');
+  const coupWrap = document.getElementById('satVerifyCouponWrap');
+  const lockAlert = document.getElementById('satDeviceLockedAlert');
+  const submitBtn = document.getElementById('submitBtn');
+
+  const needPin = Boolean(appData.config.satRequirePin);
+  const needCoup = Boolean(appData.config.satRequireCoupon);
+  if (verifyBox) verifyBox.classList.toggle('hidden', !needPin && !needCoup);
+  if (pinWrap) pinWrap.classList.toggle('hidden', !needPin);
+  if (coupWrap) coupWrap.classList.toggle('hidden', !needCoup);
+
+  const isLocked = Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
+  if (lockAlert) {
+    lockAlert.classList.toggle('hidden', !isLocked);
+    if (isLocked) {
+      lockAlert.textContent = '🔒 อุปกรณ์นี้ได้ส่งแบบประเมินรอบนี้ไปแล้ว (ระบบเปิดการล็อกเครื่องเพื่อป้องกันการส่งซ้ำ)';
+    }
+  }
+  if (isLocked && submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'อุปกรณ์นี้ส่งแบบประเมินไปแล้ว';
+    submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+  }
 }
