@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v98-four-roles-db-constraint';
+const CACHE_NAME = 'who-is-it-v99-sync-user-roles-and-email-lookup';
 const ASSETS = [
   './',
   './index.html',

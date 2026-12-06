@@ -741,3 +741,43 @@ grant execute on function public.is_super_admin() to authenticated;
 grant execute on function public.is_active_staff() to authenticated;
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- ซิงก์บัญชีผู้ใช้ทั้งหมดเข้าตาราง user_roles และรองรับการผูกอีเมลที่เคยสมัครค้างไว้ (v99)
+-- ==============================================================================
+insert into public.user_roles (user_id, email, full_name, role, is_active)
+select
+  u.id,
+  lower(trim(u.email)),
+  coalesce(nullif(u.raw_user_meta_data->>'full_name', ''), split_part(u.email, '@', 1)),
+  case
+    when row_number() over (order by u.created_at asc) = 1
+      and not exists (select 1 from public.user_roles where role = 'super_admin')
+    then 'super_admin'
+    when (u.raw_user_meta_data->>'role') in ('super_admin', 'staff_admin', 'teacher', 'viewer')
+    then (u.raw_user_meta_data->>'role')
+    else 'teacher'
+  end,
+  true
+from auth.users u
+where u.email is not null
+  and not exists (select 1 from public.user_roles r where r.user_id = u.id)
+on conflict (user_id) do nothing;
+
+create or replace function public.get_auth_user_id_by_email(p_email text)
+returns uuid
+language sql
+security definer
+stable
+set search_path = public, auth
+as $$
+  select id
+  from auth.users
+  where lower(trim(email)) = lower(trim(coalesce(p_email, '')))
+  limit 1;
+$$;
+
+grant execute on function public.get_auth_user_id_by_email(text) to authenticated;
+
+notify pgrst, 'reload schema';

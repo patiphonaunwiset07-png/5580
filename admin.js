@@ -94,17 +94,17 @@ async function resolveUserRoleAndUI(user) {
       .eq('user_id', user.id)
       .maybeSingle();
 
-    // หากตาราง user_roles ยังไม่มีข้อมูลเลย ให้บัญชีแรกที่ล็อกอินรับสิทธิ์ super_admin อัตโนมัติ
-    if (!roleRow && !error) {
+    // หากยังไม่มีแถวสิทธิ์ของผู้ใช้นี้ใน user_roles ให้พยายามสร้างให้อัตโนมัติ
+    if (!roleRow) {
       const { data: inserted } = await db
         .from('user_roles')
-        .insert([{
+        .upsert([{
           user_id: user.id,
-          email: user.email || '',
+          email: (user.email || '').trim().toLowerCase(),
           full_name: (user.email || '').split('@')[0],
           role: 'super_admin',
           is_active: true
-        }])
+        }], { onConflict: 'user_id' })
         .select()
         .maybeSingle();
       if (inserted) roleRow = inserted;
@@ -234,11 +234,22 @@ async function loadTeachersList() {
       .select('*')
       .order('created_at', { ascending: true });
     if (error) throw error;
-    allTeachersCache = data || [];
+    let rows = data || [];
+    if (rows.length === 0 && currentAdminUser?.id) {
+      rows = [{
+        user_id: currentAdminUser.id,
+        email: currentAdminUser.email || '',
+        full_name: (currentAdminUser.email || '').split('@')[0],
+        role: currentAdminRole || 'super_admin',
+        is_active: true
+      }];
+    }
+    allTeachersCache = rows;
     renderTeachersTable();
     renderSessionDropdown();
   } catch (err) {
     console.warn('loadTeachersList:', err.message);
+    showToast('โหลดรายชื่อครูไม่สำเร็จ: ' + err.message, true);
   }
 }
 
@@ -358,8 +369,20 @@ async function createTeacherAccount() {
       options: { data: { full_name: fullName, role } }
     });
 
-    if (signUpErr) throw signUpErr;
-    const newUserId = signUpData?.user?.id;
+    let newUserId = signUpData?.user?.id || null;
+    if (signUpErr) {
+      const msgLower = String(signUpErr.message || '').toLowerCase();
+      if (msgLower.includes('already registered') || msgLower.includes('already exists')) {
+        // อีเมลนี้เคยสมัครใน Auth ไว้แล้ว (เช่น ตอนกดเพิ่มรอบก่อนแล้วติด constraint) ให้ดึง user_id เดิมมาผูกสิทธิ์ต่อทันที
+        const { data: existingUid, error: lookupErr } = await db.rpc('get_auth_user_id_by_email', { p_email: email });
+        if (lookupErr || !existingUid) {
+          throw new Error('อีเมลนี้มีในระบบ Auth แล้ว กรุณารัน SQL อัปเดต v99 ก่อนแล้วกดเพิ่มบัญชีอีกครั้ง');
+        }
+        newUserId = existingUid;
+      } else {
+        throw signUpErr;
+      }
+    }
     if (!newUserId) {
       throw new Error('ไม่สามารถสร้างบัญชีผู้ใช้ได้ (อาจมีอีเมลนี้ในระบบแล้ว)');
     }
@@ -371,7 +394,7 @@ async function createTeacherAccount() {
       full_name: fullName,
       role,
       is_active: true
-    });
+    }, { onConflict: 'user_id' });
     if (roleErr) throw roleErr;
 
     // สร้างรอบแบบสอบถามเริ่มต้นพร้อมคำถาม 15 ข้อให้ครูใหม่ทันที
