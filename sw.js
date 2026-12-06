@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v96-fix-create-session-rls';
+const CACHE_NAME = 'who-is-it-v97-fast-nonblocking-init';
 const ASSETS = [
   './',
   './index.html',

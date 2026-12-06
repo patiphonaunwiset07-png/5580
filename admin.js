@@ -510,9 +510,11 @@ async function initTeacherSessions(user) {
   const unclaimed = rows.filter(r => !r.owner_id);
   if (unclaimed.length > 0 && user?.id) {
     for (const u of unclaimed) {
-      await db.from('survey_sessions').update({ owner_id: user.id, owner_email: user.email || '' }).eq('id', u.id);
-      u.owner_id = user.id;
-      u.owner_email = user.email || '';
+      try {
+        await db.from('survey_sessions').update({ owner_id: user.id, owner_email: user.email || '' }).eq('id', u.id);
+        u.owner_id = user.id;
+        u.owner_email = user.email || '';
+      } catch (_) {}
     }
   }
 
@@ -786,13 +788,29 @@ async function showDashboardUI(userOrEmail) {
   document.getElementById('dashboardBox').classList.remove('hidden');
   document.getElementById('logoutBtn').classList.remove('hidden');
 
-  const role = await resolveUserRoleAndUI(userObj);
-  if (!role) return;
-  await initTeacherSessions(userObj);
+  try {
+    const role = await resolveUserRoleAndUI(userObj);
+    if (role === null) return;
+  } catch (e) {
+    console.warn('resolveUserRoleAndUI fallback:', e);
+  }
+
+  try {
+    await initTeacherSessions(userObj);
+  } catch (e) {
+    console.warn('initTeacherSessions fallback:', e);
+    if (!teacherSessions.length) {
+      teacherSessions = [{ id: 1, title: 'แบบสอบถาม "ใครเอ่ย" (รอบหลัก)' }];
+      activeAdminSessionId = 1;
+      renderSessionDropdown();
+    }
+  }
+
   initQrTab();
   await loadDashboard();
-  await loadMasterRoster();
   subscribeRealtime();
+  // โหลดคลังรายชื่อกลางแบบเบื้องหลัง ไม่บล็อกการแสดงผลหน้าแรก
+  loadMasterRoster().catch(() => {});
 }
 
 let adminSyncTimer = null;
