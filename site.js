@@ -341,6 +341,17 @@ async function handleRealtimeUpdate(sourceTable) {
       renderStudentDropdown(prevSelectedId, prevNickInput);
       document.getElementById('step1').classList.remove('hidden');
       showToast('ครูได้เปิดรับคำตอบแบบสอบถามแล้ว!');
+      const nowMs = Date.now();
+      if (nowMs - lastStudentOpenNotifAt > 3000) {
+        lastStudentOpenNotifAt = nowMs;
+        const surveyTitle = appData?.config?.siteTitle || 'แบบสอบถาม "ใครเอ่ย"';
+        triggerLocalMobileNotification(
+          `เปิดทำแบบสอบถามแล้ว • ${surveyTitle}`,
+          'ระบบเปิดให้เข้าทำแบบสอบถามแล้ว แตะเพื่อเปิดหน้าตอบได้เลย',
+          `who-is-it-open-${activeSessionId}`,
+          window.location.href
+        );
+      }
       return;
     }
 
@@ -406,6 +417,12 @@ function setupClassroomDropdown() {
 }
 
 function initApp() {
+  if ('Notification' in window && Notification.permission === 'default') {
+    document.addEventListener('pointerdown', function onceNotifPerm() {
+      document.removeEventListener('pointerdown', onceNotifPerm);
+      requestStudentNotificationPermission();
+    }, { passive: true });
+  }
   document.getElementById('loadingBox').classList.add('hidden');
   populateMyStatsStudents();
 
@@ -1250,4 +1267,58 @@ async function handleScannedQrPayload(rawValue) {
   } catch (err) {
     showToast('อ่านข้อมูล QR ไม่สำเร็จ: ' + err.message, true);
   }
+}
+
+
+let lastStudentOpenNotifAt = 0;
+
+async function requestStudentNotificationPermission() {
+  if (!('Notification' in window)) return 'unsupported';
+  if (Notification.permission === 'granted') return 'granted';
+  if (Notification.permission === 'denied') return 'denied';
+  try {
+    return await Notification.requestPermission();
+  } catch (_) {
+    return 'default';
+  }
+}
+
+async function triggerLocalMobileNotification(title, body, tag = 'who-is-it', targetUrl = './index.html') {
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate([120, 60, 120]);
+    }
+  } catch (_) {}
+
+  if (!('Notification' in window)) return;
+  if (Notification.permission === 'default') {
+    await requestStudentNotificationPermission();
+  }
+  if (Notification.permission !== 'granted') return;
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, {
+          body,
+          tag,
+          renotify: true,
+          icon: 'https://cdn-icons-png.flaticon.com/512/3407/3407022.png',
+          badge: 'https://cdn-icons-png.flaticon.com/512/3407/3407022.png',
+          data: { url: targetUrl }
+        });
+        return;
+      }
+    }
+    const n = new Notification(title, {
+      body,
+      tag,
+      icon: 'https://cdn-icons-png.flaticon.com/512/3407/3407022.png'
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch (_) {}
 }

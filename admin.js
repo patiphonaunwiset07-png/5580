@@ -668,7 +668,12 @@ function subscribeRealtime() {
 
   realtimeChannel = db
     .channel('admin-full-realtime')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'responses' }, triggerAdminSync)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'responses' }, (payload) => {
+      onTeacherNewResponseInserted(payload?.new);
+      triggerAdminSync();
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'responses' }, triggerAdminSync)
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'responses' }, triggerAdminSync)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'students' }, triggerAdminSync)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'questions' }, triggerAdminSync)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'survey_sessions' }, triggerAdminSync)
@@ -923,6 +928,8 @@ async function loadDashboard(isRealtime = false) {
       document.getElementById('set_preventSameVoteAll').checked = settings.prevent_same_vote_all !== false;
       document.getElementById('set_allowSelfVote').checked = Boolean(settings.allow_self_vote);
       document.getElementById('set_allowDuplicateSubmit').checked = Boolean(settings.allow_duplicate_submit);
+      const notifySubEl = document.getElementById('set_notifyOnSubmit');
+      if (notifySubEl) notifySubEl.checked = isTeacherSubmitNotifyEnabled();
     }
   } catch (err) {
     showToast('โหลดข้อมูลไม่สำเร็จ: ' + err.message, true);
@@ -2186,6 +2193,13 @@ async function saveAdminSettings() {
       sessObj.subtitle = newSub;
       renderSessionDropdown();
     }
+    const notifySubEl = document.getElementById('set_notifyOnSubmit');
+    if (notifySubEl) {
+      setTeacherSubmitNotifyEnabled(Boolean(notifySubEl.checked));
+      if (notifySubEl.checked && 'Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
     showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว');
   } catch (err) {
     showToast('ผิดพลาด: ' + err.message, true);
@@ -2500,4 +2514,243 @@ function downloadChartPng() {
   } catch (err) {
     showToast('บันทึกภาพกราฟไม่สำเร็จ: ' + err.message, true);
   }
+}
+
+
+let parsedImportQuestions = [];
+
+function downloadQuestionTemplate() {
+  try {
+    const sampleRows = [
+      ['ข้อความคำถาม', 'ชื่อรางวัลบนเกียรติบัตร'],
+      ['ใครเอ่ยชอบช่วยเหลือเพื่อน', 'ผู้มีจิตอาสาและชอบช่วยเหลือเพื่อน'],
+      ['ใครเอ่ยทำงานร่วมกับเพื่อนได้ดี', 'นักทำงานเป็นทีมดีเด่น'],
+      ['ใครเอ่ยตรงต่อเวลาเสมอ', 'ผู้มีวินัยและตรงต่อเวลา'],
+      ['ใครเอ่ยพูดจาสุภาพเรียบร้อย', 'ผู้มีมารยาทและวาจาสุภาพ'],
+      ['ใครเอ่ยมีอารมณ์ขันสร้างรอยยิ้มให้เพื่อน', 'ขวัญใจอารมณ์ดีประจำห้อง']
+    ];
+    if (typeof XLSX !== 'undefined') {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(sampleRows);
+      ws['!cols'] = [{ wch: 44 }, { wch: 36 }];
+      XLSX.utils.book_append_sheet(wb, ws, 'ชุดคำถาม');
+      XLSX.writeFile(wb, 'ตัวอย่างไฟล์นำเข้าคำถาม_ใครเอ่ย.xlsx');
+    } else {
+      const csv = '\uFEFF' + sampleRows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ตัวอย่างไฟล์นำเข้าคำถาม_ใครเอ่ย.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+    showToast('ดาวน์โหลดไฟล์ตัวอย่างคำถามเรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('สร้างไฟล์ตัวอย่างไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+function handleQuestionFileSelect(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+
+  const isTxt = file.name.toLowerCase().endsWith('.txt');
+  const reader = new FileReader();
+  reader.onload = function (evt) {
+    try {
+      let rows = [];
+      if (isTxt) {
+        const text = String(evt.target.result || '');
+        rows = text
+          .split(/\r?\n/)
+          .map(line => line.trim())
+          .filter(Boolean)
+          .map(line => {
+            const parts = line.includes('|') ? line.split('|') : line.split('\t');
+            return [String(parts[0] || '').trim(), String(parts[1] || '').trim()];
+          });
+      } else {
+        const data = new Uint8Array(evt.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+      }
+
+      let startIdx = 0;
+      if (rows.length > 0) {
+        const firstRowText = rows[0].join(' ');
+        if (firstRowText.includes('ข้อความคำถาม') || firstRowText.includes('คำถาม') || firstRowText.includes('ชื่อรางวัล')) {
+          startIdx = 1;
+        }
+      }
+
+      parsedImportQuestions = [];
+      for (let i = startIdx; i < rows.length; i++) {
+        const r = rows[i];
+        if (!r || r.length === 0) continue;
+
+        let rawTitle = '';
+        let rawBadge = '';
+        // รองรับทั้งรูปแบบ [คำถาม, รางวัล] และ [ลำดับ, คำถาม, รางวัล]
+        if (r.length >= 3 && /^\d+\.?$/.test(String(r[0] || '').trim())) {
+          rawTitle = String(r[1] || '').trim();
+          rawBadge = String(r[2] || '').trim();
+        } else {
+          rawTitle = String(r[0] || '').trim();
+          rawBadge = String(r[1] || '').trim();
+        }
+
+        const cleanTitle = rawTitle.replace(/^\d+\.\s*/, '').trim();
+        if (!cleanTitle) continue;
+        parsedImportQuestions.push({
+          title: cleanTitle,
+          badge_title: rawBadge || 'ผู้ได้รับรางวัลดีเด่น'
+        });
+      }
+
+      const previewBox = document.getElementById('questionImportPreviewBox');
+      const countText = document.getElementById('questionImportCountText');
+      const previewBody = document.getElementById('questionImportPreviewBody');
+
+      if (!parsedImportQuestions.length) {
+        if (previewBox) previewBox.classList.add('hidden');
+        return showToast('ไม่พบรายการคำถามในไฟล์ที่เลือก', true);
+      }
+
+      if (countText) countText.textContent = `พบคำถามพร้อมนำเข้า ${parsedImportQuestions.length} ข้อ`;
+      if (previewBody) {
+        previewBody.innerHTML = parsedImportQuestions.map((q, idx) => `
+          <tr>
+            <td class="px-3 py-1.5 text-slate-500">${idx + 1}</td>
+            <td class="px-3 py-1.5 font-medium">${escapeHtml(q.title)}</td>
+            <td class="px-3 py-1.5 text-slate-600 dark:text-slate-300">${escapeHtml(q.badge_title)}</td>
+          </tr>
+        `).join('');
+      }
+      if (previewBox) previewBox.classList.remove('hidden');
+    } catch (err) {
+      showToast('อ่านไฟล์คำถามไม่สำเร็จ: ' + err.message, true);
+    }
+  };
+
+  if (isTxt) reader.readAsText(file, 'utf-8');
+  else reader.readAsArrayBuffer(file);
+}
+
+async function confirmImportQuestions() {
+  if (!parsedImportQuestions.length) {
+    return showToast('กรุณาเลือกไฟล์คำถามก่อนนำเข้า', true);
+  }
+
+  const btn = document.getElementById('confirmQuestionImportBtn');
+  const mode = document.getElementById('questionImportMode')?.value || 'append';
+  const isReplace = mode === 'replace';
+  const sessId = activeAdminSessionId || 1;
+
+  if (isReplace && !confirm(`ยืนยันแทนที่ชุดคำถามเดิมทั้งหมดของรอบนี้ด้วยคำถามใหม่ ${parsedImportQuestions.length} ข้อ?`)) {
+    return;
+  }
+
+  try {
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'กำลังนำเข้าชุดคำถาม...';
+    }
+
+    if (isReplace) {
+      const { error: delErr } = await db.from('questions').delete().eq('session_id', sessId);
+      if (delErr) throw delErr;
+    }
+
+    const baseOrder = isReplace ? 0 : (dashboardCache?.questions?.length || 0);
+    const insertRows = parsedImportQuestions.map((q, idx) => ({
+      session_id: sessId,
+      sort_order: baseOrder + idx + 1,
+      title: `${baseOrder + idx + 1}. ${q.title}`,
+      badge_title: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น',
+      is_active: true
+    }));
+
+    const { error: insErr } = await db.from('questions').insert(insertRows);
+    if (insErr) throw insErr;
+
+    parsedImportQuestions = [];
+    const inputEl = document.getElementById('questionFileInput');
+    if (inputEl) inputEl.value = '';
+    document.getElementById('questionImportPreviewBox')?.classList.add('hidden');
+
+    showToast(`นำเข้าคำถามเรียบร้อยแล้ว ${insertRows.length} ข้อ`);
+    if (typeof loadDashboard === 'function') await loadDashboard();
+  } catch (err) {
+    showToast('นำเข้าคำถามไม่สำเร็จ: ' + err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'ยืนยันนำเข้าชุดคำถามลงรอบนี้';
+    }
+  }
+}
+
+
+const TEACHER_SUBMIT_NOTIFY_KEY = 'who_is_it_teacher_notify_v1';
+
+function isTeacherSubmitNotifyEnabled() {
+  const saved = localStorage.getItem(TEACHER_SUBMIT_NOTIFY_KEY);
+  if (saved === null) return true;
+  return saved === 'true';
+}
+
+function setTeacherSubmitNotifyEnabled(enabled) {
+  localStorage.setItem(TEACHER_SUBMIT_NOTIFY_KEY, enabled ? 'true' : 'false');
+}
+
+async function onTeacherNewResponseInserted(row) {
+  if (!row || Number(row.session_id) !== Number(activeAdminSessionId)) return;
+  if (!isTeacherSubmitNotifyEnabled()) return;
+
+  const stName = formatFullName(row) || 'นักเรียน';
+  const nick = row.nickname ? ` (${row.nickname})` : '';
+  const room = row.classroom ? ` • ${row.classroom}` : '';
+  const title = `มีนักเรียนส่งคำตอบใหม่${room}`;
+  const body = `${stName}${nick} ส่งแบบสอบถามเรียบร้อยแล้ว`;
+
+  showToast(`🔔 ${title}: ${stName}${nick}`);
+
+  try {
+    if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+  } catch (_) {}
+
+  if (!('Notification' in window)) return;
+  if (Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch (_) {}
+  }
+  if (Notification.permission !== 'granted') return;
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, {
+          body,
+          tag: `who-is-it-resp-${row.id || Date.now()}`,
+          renotify: true,
+          icon: 'https://cdn-icons-png.flaticon.com/512/3407/3407022.png',
+          badge: 'https://cdn-icons-png.flaticon.com/512/3407/3407022.png',
+          data: { url: './admin.html' }
+        });
+        return;
+      }
+    }
+    const n = new Notification(title, {
+      body,
+      icon: 'https://cdn-icons-png.flaticon.com/512/3407/3407022.png'
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch (_) {}
 }
