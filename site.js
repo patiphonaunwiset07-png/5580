@@ -314,10 +314,23 @@ async function fetchAllSurveyData(isInitial = false) {
 
   const submittedNames = (respRes.data || []).map(r => `${(r.classroom || 'ทั่วไป').trim()}::${(r.full_name || '').trim()}`);
 
+  const roomStudentCounts = {};
+  allStudents.forEach(s => {
+    const r = (s.classroom || 'ทั่วไป').trim();
+    roomStudentCounts[r] = (roomStudentCounts[r] || 0) + 1;
+  });
+  const roomResponseCounts = {};
+  (respRes.data || []).forEach(r => {
+    const rm = (r.classroom || 'ทั่วไป').trim();
+    roomResponseCounts[rm] = (roomResponseCounts[rm] || 0) + 1;
+  });
+
   appData = {
     allStudents,
     filteredStudents: allStudents,
     classrooms,
+    roomStudentCounts,
+    roomResponseCounts,
     questions,
     peerChoices: appData.peerChoices || [],
     submittedNames,
@@ -448,6 +461,7 @@ async function handleRealtimeUpdate(sourceTable) {
     const rtType = appData.config.sessionType || 'who_is_it';
     if (onStep2 && (selectedStudent || rtType === 'satisfaction')) {
       if (selectedStudent) buildPeerChoices();
+      if (rtType === 'satisfaction' && typeof setupSatisfactionRoomUI === 'function') setupSatisfactionRoomUI();
       document.getElementById('ruleHint').textContent = rtType === 'satisfaction'
         ? 'แบบประเมินความพึงพอใจ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ'
         : rtType === 'quiz'
@@ -1112,6 +1126,23 @@ async function submitForm() {
   btn.textContent = 'กำลังบันทึกข้อมูล...';
 
   try {
+    if (sType === 'satisfaction' && satChosenRoom) {
+      const { limit } = getSatisfactionRoomQuota(satChosenRoom);
+      if (limit > 0) {
+        const { count: liveCount, error: cntErr } = await db
+          .from('responses')
+          .select('id', { count: 'exact', head: true })
+          .eq('session_id', activeSessionId)
+          .eq('classroom', satChosenRoom);
+        if (!cntErr && typeof liveCount === 'number' && liveCount >= limit) {
+          if (appData.roomResponseCounts) appData.roomResponseCounts[satChosenRoom] = liveCount;
+          setupSatisfactionRoomUI();
+          showToast(`ห้อง ${satChosenRoom} ส่งแบบประเมินครบจำนวน ${limit} คนแล้ว ไม่สามารถส่งเพิ่มได้`, true);
+          return;
+        }
+      }
+    }
+
     if (sType !== 'satisfaction' && !appData.config.allowDuplicateSubmit && selectedStudent) {
       const { data: exist } = await db
         .from('responses')
@@ -1904,6 +1935,14 @@ function getSatisfactionSelectedRoom() {
   return (lockedRoomFromUrl || '').trim();
 }
 
+function getSatisfactionRoomQuota(room) {
+  const rm = (room || '').trim();
+  const limit = Number(appData.roomStudentCounts?.[rm] || 0);
+  const used = Number(appData.roomResponseCounts?.[rm] || 0);
+  const isFull = limit > 0 && used >= limit;
+  return { limit, used, isFull };
+}
+
 function onSatClassroomChange() {
   const rm = getSatisfactionSelectedRoom();
   const labelEl = document.getElementById('respondentLabel');
@@ -1914,6 +1953,50 @@ function onSatClassroomChange() {
   }
   const card = document.getElementById('satisfactionRoomCard');
   if (card && rm) card.classList.remove('ring-2', 'ring-rose-500');
+
+  const statusEl = document.getElementById('satRoomQuotaStatus');
+  const submitBtn = document.getElementById('submitBtn');
+  const isSat = (appData.config.sessionType || 'who_is_it') === 'satisfaction';
+  if (!isSat || !statusEl) return;
+
+  if (!rm) {
+    statusEl.classList.add('hidden');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+      submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+    }
+    return;
+  }
+
+  const { limit, used, isFull } = getSatisfactionRoomQuota(rm);
+  if (limit > 0) {
+    statusEl.classList.remove('hidden');
+    if (isFull) {
+      statusEl.className = 'text-xs px-3 py-2 rounded-xl border font-semibold bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300';
+      statusEl.textContent = `🚫 ห้อง ${rm} ส่งแบบประเมินครบจำนวนแล้ว (${used}/${limit} คน) ไม่สามารถส่งเพิ่มได้`;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = `ห้อง ${rm} ส่งครบจำนวนแล้ว (${used}/${limit} คน)`;
+        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      }
+    } else {
+      statusEl.className = 'text-xs px-3 py-2 rounded-xl border font-medium bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300';
+      statusEl.textContent = `📊 ห้อง ${rm} ส่งแล้ว ${used} / ${limit} คน (เหลืออีก ${limit - used} สิทธิ์)`;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+        submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    }
+  } else {
+    statusEl.classList.add('hidden');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+      submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+    }
+  }
 }
 
 function setupSatisfactionRoomUI() {
@@ -1931,7 +2014,13 @@ function setupSatisfactionRoomUI() {
     sel.classList.remove('hidden');
     picker.classList.add('hidden');
     sel.innerHTML = '<option value="">-- กรุณาเลือกชั้นเรียน / ห้อง --</option>' +
-      rooms.map(r => `<option value="${escapeHtmlAttr(r)}">${escapeHtml(r)}</option>`).join('');
+      rooms.map(r => {
+        const { limit, used, isFull } = getSatisfactionRoomQuota(r);
+        const tag = limit > 0
+          ? (isFull ? ` (ครบแล้ว ${used}/${limit} คน)` : ` (ส่งแล้ว ${used}/${limit} คน)`)
+          : '';
+        return `<option value="${escapeHtmlAttr(r)}">${escapeHtml(r)}${tag}</option>`;
+      }).join('');
 
     if (lockedRoomFromUrl && rooms.includes(lockedRoomFromUrl)) {
       sel.value = lockedRoomFromUrl;
