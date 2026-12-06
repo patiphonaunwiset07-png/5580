@@ -1185,7 +1185,7 @@ async function submitForm() {
 
       // 4. ยืนยันสิทธิ์ด้วยรหัส PIN (ไม่ผูกชื่อกับคำตอบ)
       if (appData.config.satRequirePin) {
-        const pinVal = (document.getElementById('satVerifyPinInput')?.value || '').trim();
+        const pinVal = getSatPinInputValue();
         if (!pinVal) {
           showToast('กรุณากรอกรหัส PIN ยืนยันสิทธิ์ก่อนส่งแบบประเมิน', true);
           btn.disabled = false;
@@ -1219,8 +1219,10 @@ async function submitForm() {
 
       // 5. รหัสสุ่มใช้ครั้งเดียว (One-Time Coupon Code)
       if (appData.config.satRequireCoupon) {
-        const codeVal = (document.getElementById('satVerifyCouponInput')?.value || '').trim().toUpperCase();
+        const codeVal = getSatCouponInputValue();
         if (!codeVal) {
+          const bCard = document.getElementById('satBottomVerifyCard');
+          if (bCard && !bCard.classList.contains('hidden')) bCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
           showToast('กรุณากรอกรหัสสุ่มใช้ครั้งเดียว (Coupon Code) ก่อนส่ง', true);
           btn.disabled = false;
           btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
@@ -2273,18 +2275,51 @@ function computeSimpleDeviceFingerprint() {
   }
 }
 
+function syncSatVerifyInputs(source, kind) {
+  if (kind === 'pin') {
+    const topEl = document.getElementById('satVerifyPinInput');
+    const botEl = document.getElementById('satBottomPinInput');
+    if (source === 'top' && topEl && botEl) botEl.value = topEl.value;
+    if (source === 'bottom' && topEl && botEl) topEl.value = botEl.value;
+  } else if (kind === 'coupon') {
+    const topEl = document.getElementById('satVerifyCouponInput');
+    const botEl = document.getElementById('satBottomCouponInput');
+    if (source === 'top' && topEl && botEl) botEl.value = topEl.value;
+    if (source === 'bottom' && topEl && botEl) topEl.value = botEl.value;
+  }
+}
+
+function getSatPinInputValue() {
+  const vTop = (document.getElementById('satVerifyPinInput')?.value || '').trim();
+  const vBot = (document.getElementById('satBottomPinInput')?.value || '').trim();
+  return vBot || vTop;
+}
+
+function getSatCouponInputValue() {
+  const vTop = (document.getElementById('satVerifyCouponInput')?.value || '').trim().toUpperCase();
+  const vBot = (document.getElementById('satBottomCouponInput')?.value || '').trim().toUpperCase();
+  return vBot || vTop;
+}
+
 function syncSatAntiSpamUI() {
   const verifyBox = document.getElementById('satAntiSpamVerifyBox');
   const pinWrap = document.getElementById('satVerifyPinWrap');
   const coupWrap = document.getElementById('satVerifyCouponWrap');
+  const bottomCard = document.getElementById('satBottomVerifyCard');
+  const bottomPinWrap = document.getElementById('satBottomPinWrap');
+  const bottomCoupWrap = document.getElementById('satBottomCouponWrap');
   const lockAlert = document.getElementById('satDeviceLockedAlert');
   const submitBtn = document.getElementById('submitBtn');
 
   const needPin = Boolean(appData.config.satRequirePin);
   const needCoup = Boolean(appData.config.satRequireCoupon);
-  if (verifyBox) verifyBox.classList.toggle('hidden', !needPin && !needCoup);
+  const hasVerify = needPin || needCoup;
+  if (verifyBox) verifyBox.classList.toggle('hidden', !hasVerify);
   if (pinWrap) pinWrap.classList.toggle('hidden', !needPin);
   if (coupWrap) coupWrap.classList.toggle('hidden', !needCoup);
+  if (bottomCard) bottomCard.classList.toggle('hidden', !hasVerify);
+  if (bottomPinWrap) bottomPinWrap.classList.toggle('hidden', !needPin);
+  if (bottomCoupWrap) bottomCoupWrap.classList.toggle('hidden', !needCoup);
 
   const isLocked = Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
   if (lockAlert) {

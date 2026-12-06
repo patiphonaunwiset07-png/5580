@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v82-satisfaction-room-lock';
+const CACHE_NAME = 'who-is-it-v83-coupon-input-visible';
 const ASSETS = [
   './',
   './index.html',
