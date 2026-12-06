@@ -2715,6 +2715,44 @@ async function deleteSingleResponse(id) {
   loadDashboard();
 }
 
+async function deleteAllResponses() {
+  const selectedRoom = document.getElementById('adminClassroomFilter')?.value || 'ALL';
+  const currentList = dashboardCache?.responses || [];
+  if (currentList.length === 0) {
+    return showToast('ยังไม่มีรายการคำตอบให้ลบในขณะนี้', true);
+  }
+
+  const scopeText = selectedRoom === 'ALL'
+    ? `คำตอบทั้งหมด (${currentList.length} รายการ) ของรอบนี้`
+    : `คำตอบทั้งหมดของห้อง "${selectedRoom}" (${currentList.length} รายการ) ในรอบนี้`;
+
+  if (!confirm(`⚠️ ยืนยันการลบ ${scopeText} ใช่หรือไม่?\n(ข้อมูลที่ลบแล้วจะไม่สามารถกู้คืนได้)`)) return;
+
+  const btn = document.getElementById('deleteAllResponsesBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'กำลังลบ...';
+  }
+
+  try {
+    let query = db.from('responses').delete().eq('session_id', activeAdminSessionId);
+    if (selectedRoom !== 'ALL') {
+      query = query.eq('classroom', selectedRoom);
+    }
+    const { error } = await query;
+    if (error) throw error;
+    showToast(`ลบ${scopeText} เรียบร้อยแล้ว`);
+    await loadDashboard();
+  } catch (err) {
+    showToast('ลบไม่สำเร็จ: ' + (err.message || err), true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🗑️ ลบทั้งหมด';
+    }
+  }
+}
+
 function renderChart(topData) {
   const ctx = document.getElementById('votesChart').getContext('2d');
   if (votesChartInstance) votesChartInstance.destroy();

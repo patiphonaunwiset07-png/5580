@@ -313,6 +313,7 @@
               <input id="respSearchInput" type="text" oninput="renderFilteredResponses()" placeholder="🔍 ค้นหาชื่อ/ชื่อเล่น..." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 outline-none" />
               <button onclick="openIndividualPdfModal()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">🖨️ พิมพ์ใบตอบรายคน (PDF)</button>
               <button onclick="exportFullExcel()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg font-medium">⬇️ ดาวน์โหลด Excel</button>
+              <button id="deleteAllResponsesBtn" onclick="deleteAllResponses()" class="text-xs bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-lg font-medium">🗑️ ลบทั้งหมด</button>
             </div>
           </div>
           <div id="respRoomPillsWrap" class="flex flex-wrap items-center gap-1.5"></div>
