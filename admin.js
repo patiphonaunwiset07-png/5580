@@ -819,9 +819,9 @@ async function loadDashboard(isRealtime = false) {
     if (antispamScopeLbl) antispamScopeLbl.textContent = `คุมเฉพาะ ${scopeLabelText}`;
     const antispamScopeDesc = document.getElementById('settingsAntispamScopeDesc');
     if (antispamScopeDesc) {
-      antispamScopeDesc.textContent = settings.session_type === 'satisfaction'
-        ? `รอบนี้เป็นโหมด "แบบประเมิน" — การตั้งค่านี้คุมเฉพาะรอบนี้เท่านั้น`
-        : `ปัจจุบันรอบนี้เป็นโหมด "${modeLabelTh}" — ตัวเลือกในกล่องนี้จะทำงานเมื่อรอบเป็นโหมด "แบบประเมิน"`;
+      antispamScopeDesc.textContent = (settings.session_type === 'satisfaction' || settings.session_type === 'quiz')
+        ? `รอบนี้เป็นโหมด "${modeLabelTh}" — รหัส PIN / รหัสสุ่มคูปอง และตัวกันซ้ำคุมเฉพาะรอบนี้เท่านั้น`
+        : `ปัจจุบันรอบนี้เป็นโหมด "${modeLabelTh}" — การตั้งค่านี้คุมเฉพาะรอบนี้เท่านั้น`;
     }
     const useNickname = settings.use_nickname !== false;
 
@@ -4941,6 +4941,81 @@ function toggleSatCouponBox() {
   const chk = document.getElementById('set_satRequireCoupon');
   const box = document.getElementById('satCouponManagerBox');
   if (box) box.classList.toggle('hidden', !chk?.checked);
+  if (chk?.checked && typeof renderSatCouponStatus === 'function') {
+    renderSatCouponStatus();
+  }
+}
+
+function getUsedSatCouponSet() {
+  const usedSet = new Set();
+  const resps = dashboardCache?.responses || [];
+  resps.forEach(r => {
+    const raw = String(r.used_token || '').trim();
+    if (!raw) return;
+    raw.split('|').forEach(part => {
+      const seg = part.trim();
+      if (seg.toLowerCase().startsWith('coupon:')) {
+        const code = seg.slice(7).trim().toUpperCase();
+        if (code) usedSet.add(code);
+      }
+    });
+  });
+  return usedSet;
+}
+
+function renderSatCouponStatus() {
+  const panel = document.getElementById('satCouponStatusPanel');
+  if (!panel) return;
+
+  const allCodes = parseSatCouponsFromTextarea();
+  const usedSet = getUsedSatCouponSet();
+
+  const usedCodes = allCodes.filter(c => usedSet.has(c));
+  const extraUsedCodes = Array.from(usedSet).filter(c => !allCodes.includes(c));
+  const combinedUsed = [...usedCodes, ...extraUsedCodes];
+  const remainingCodes = allCodes.filter(c => !usedSet.has(c));
+
+  const usedChips = combinedUsed.length
+    ? combinedUsed.map(c => `<span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-200 border border-rose-300 dark:border-rose-800">${escapeHtml(c)}</span>`).join(' ')
+    : '<span class="text-[11px] text-slate-400">ยังไม่มีรหัสที่ถูกใช้งาน</span>';
+
+  const remChips = remainingCodes.length
+    ? remainingCodes.map(c => `<span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-800">${escapeHtml(c)}</span>`).join(' ')
+    : '<span class="text-[11px] text-slate-400">ไม่มีรหัสคงเหลือ</span>';
+
+  panel.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="font-bold text-slate-700 dark:text-slate-200">รวมทั้งหมด: ${allCodes.length} รหัส</span>
+        <span class="px-2 py-0.5 rounded-full font-semibold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">ใช้แล้ว: ${combinedUsed.length}</span>
+        <span class="px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">เหลืออยู่: ${remainingCodes.length}</span>
+      </div>
+      <button type="button" onclick="copyRemainingSatCoupons()" class="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-[11px] font-semibold">
+        📋 คัดลอกเฉพาะรหัสที่เหลือ
+      </button>
+    </div>
+    <div class="space-y-1">
+      <div class="text-[11px] font-semibold text-rose-700 dark:text-rose-300">❌ รหัสที่ถูกใช้งานไปแล้ว (${combinedUsed.length})</div>
+      <div class="flex flex-wrap gap-1.5">${usedChips}</div>
+    </div>
+    <div class="space-y-1">
+      <div class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">✅ รหัสที่ยังเหลืออยู่ (${remainingCodes.length})</div>
+      <div class="flex flex-wrap gap-1.5">${remChips}</div>
+    </div>
+  `;
+}
+
+function copyRemainingSatCoupons() {
+  const allCodes = parseSatCouponsFromTextarea();
+  const usedSet = getUsedSatCouponSet();
+  const remainingCodes = allCodes.filter(c => !usedSet.has(c));
+  if (!remainingCodes.length) {
+    return showToast('ไม่มีรหัสที่เหลืออยู่ให้คัดลอก', true);
+  }
+  const text = remainingCodes.map((c, i) => `${i + 1}. ${c}`).join('\n');
+  navigator.clipboard.writeText(text)
+    .then(() => showToast(`คัดลอกรหัสที่เหลืออยู่ ${remainingCodes.length} รหัสเรียบร้อยแล้ว`))
+    .catch(() => showToast('ไม่สามารถคัดลอกอัตโนมัติได้', true));
 }
 
 function parseSatCouponsFromTextarea() {

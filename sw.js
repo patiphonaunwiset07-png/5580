@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v88-session-settings-validation';
+const CACHE_NAME = 'who-is-it-v90-coupon-used-remaining-view';
 const ASSETS = [
   './',
   './index.html',

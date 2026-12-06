@@ -961,7 +961,7 @@
           <hr class="dark:border-slate-700" />
           <div class="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/40 dark:bg-indigo-950/25 p-4 space-y-3">
             <div>
-              <div class="font-bold text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm">🛡️ ระบบป้องกันการส่งซ้ำ / ปั่นยอด — <span id="settingsAntispamScopeLabel" class="underline">คุมเฉพาะรอบนี้</span></div>
+              <div class="font-bold text-indigo-800 dark:text-indigo-200 text-xs sm:text-sm">🛡️ ระบบยืนยันสิทธิ์ & ป้องกันการส่งซ้ำ (แบบประเมิน & แบบทดสอบ) — <span id="settingsAntispamScopeLabel" class="underline">คุมเฉพาะรอบนี้</span></div>
               <div id="settingsAntispamScopeDesc" class="text-[11px] text-slate-500 dark:text-slate-400">ทำงานเมื่อรอบนี้เป็นโหมด "แบบประเมินความพึงพอใจ" • แยกค่าตามแต่ละรอบ</div>
             </div>
 
@@ -1014,7 +1014,13 @@
                   <button type="button" onclick="copySatCoupons()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">📋 คัดลอกรหัสทั้งหมด</button>
                 </div>
                 <textarea id="set_satCouponsTextarea" rows="3" placeholder="รหัสจะแสดงที่นี่ (คั่นด้วยเครื่องหมายจุลภาคหรือขึ้นบรรทัดใหม่)" class="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs font-mono bg-slate-50 dark:bg-slate-800"></textarea>
-                <div class="text-[11px] text-slate-500">กด "💾 บันทึกการตั้งค่าทั้งหมด" ด้านล่างทุกครั้งหลังสุ่มรหัสใหม่</div>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span class="text-[11px] text-slate-500">กด "💾 บันทึกการตั้งค่าทั้งหมด" ด้านล่างทุกครั้งหลังสุ่มรหัสใหม่</span>
+                  <button type="button" onclick="renderSatCouponStatus()" class="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-semibold">🔄 เช็กสถานะรหัส</button>
+                </div>
+                <div id="satCouponStatusPanel" class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/60 p-3 space-y-2.5">
+                  <div class="text-[11px] font-semibold text-slate-500">เปิดใช้งานรหัสคูปองแล้วกดปุ่มด้านบนเพื่อดูรายการรหัสที่ใช้แล้วและที่ยังเหลืออยู่</div>
+                </div>
               </div>
             </div>
 

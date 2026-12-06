@@ -807,6 +807,7 @@ async function startSurvey() {
     submitBtnEl.textContent = curSessionType === 'quiz' ? 'ส่งคำตอบแบบทดสอบ ✓' : 'ส่งแบบสอบถาม ✓';
   }
   renderQuestions();
+  if (typeof syncSatAntiSpamUI === 'function') syncSatAntiSpamUI();
   document.getElementById('step1').classList.add('hidden');
   document.getElementById('step2').classList.remove('hidden');
   document.getElementById('progressContainer').classList.remove('hidden');
@@ -1150,12 +1151,14 @@ async function submitForm() {
     let satDeviceFp = '';
     let satUsedToken = '';
 
+    const defaultBtnLabel = sType === 'quiz' ? 'ส่งคำตอบแบบทดสอบ ✓' : 'ส่งแบบประเมินความพึงพอใจ ✓';
+
     if (sType === 'satisfaction') {
       // 1. ล็อกเครื่อง (localStorage + Cookie)
       if (appData.config.satLockDevice && hasSatLocalDeviceLock()) {
         showToast('อุปกรณ์นี้ได้ส่งแบบประเมินรอบนี้ไปแล้ว ไม่สามารถส่งซ้ำได้', true);
         btn.disabled = false;
-        btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+        btn.textContent = defaultBtnLabel;
         return;
       }
 
@@ -1166,7 +1169,7 @@ async function submitForm() {
         if (elapsedSec < minSec) {
           showToast(`กรุณาอ่านและประเมินอย่างน้อย ${minSec} วินาที (เหลืออีก ${minSec - elapsedSec} วินาที)`, true);
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           return;
         }
       }
@@ -1189,13 +1192,15 @@ async function submitForm() {
           }
         }
       }
+    }
 
-      // 4. ยืนยันสิทธิ์ด้วยรหัส PIN (ไม่ผูกชื่อกับคำตอบ)
+    if (sType === 'satisfaction' || sType === 'quiz') {
+      // 4. ยืนยันสิทธิ์ด้วยรหัส PIN (ใช้ได้ทั้งโหมดแบบประเมินและแบบทดสอบ)
       if (appData.config.satRequirePin) {
         const pinVal = getSatPinInputValue();
         if (!pinVal) {
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           openSatVerifyPopup();
           return;
         }
@@ -1206,7 +1211,7 @@ async function submitForm() {
         if (pinRpcErr || !pinOk) {
           showToast('รหัส PIN ไม่ถูกต้องหรือไม่พบในรายชื่อรอบนี้', true);
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           return;
         }
         satUsedToken = `pin:${pinVal}`;
@@ -1217,19 +1222,19 @@ async function submitForm() {
           .eq('used_token', satUsedToken)
           .limit(1);
         if (pinUsed && pinUsed.length > 0) {
-          showToast('รหัส PIN นี้ใช้สิทธิ์ส่งแบบประเมินไปแล้ว', true);
+          showToast('รหัส PIN นี้ถูกใช้งานไปแล้ว', true);
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           return;
         }
       }
 
-      // 5. รหัสสุ่มใช้ครั้งเดียว (One-Time Coupon Code)
+      // 5. รหัสสุ่มใช้ครั้งเดียว (One-Time Coupon Code — ใช้ได้ทั้งโหมดแบบประเมินและแบบทดสอบ)
       if (appData.config.satRequireCoupon) {
         const codeVal = getSatCouponInputValue();
         if (!codeVal) {
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           openSatVerifyPopup();
           return;
         }
@@ -1237,7 +1242,7 @@ async function submitForm() {
         if (!validCoupons.includes(codeVal)) {
           showToast('รหัสสุ่มไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', true);
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           return;
         }
         const coupToken = `coupon:${codeVal}`;
@@ -1250,7 +1255,7 @@ async function submitForm() {
         if (coupUsed && coupUsed.length > 0) {
           showToast('รหัสสุ่มนี้ถูกใช้งานไปแล้ว ไม่สามารถใช้ซ้ำได้', true);
           btn.disabled = false;
-          btn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
+          btn.textContent = defaultBtnLabel;
           return;
         }
         satUsedToken = satUsedToken ? `${satUsedToken}|${coupToken}` : coupToken;
@@ -1310,10 +1315,8 @@ async function submitForm() {
       insertPayload.score = computedScore;
       insertPayload.max_score = computedMaxScore;
     }
-    if (sType === 'satisfaction') {
-      if (satDeviceFp) insertPayload.device_fingerprint = satDeviceFp;
-      if (satUsedToken) insertPayload.used_token = satUsedToken;
-    }
+    if (satDeviceFp) insertPayload.device_fingerprint = satDeviceFp;
+    if (satUsedToken) insertPayload.used_token = satUsedToken;
 
     const { error } = await db.from('responses').insert([insertPayload]);
 
@@ -2360,15 +2363,22 @@ function confirmSatVerifyPopup() {
   }
 }
 
+function isTokenVerifyEnabledForMode() {
+  const sType = appData.config.sessionType || 'who_is_it';
+  return sType === 'satisfaction' || sType === 'quiz';
+}
+
 function syncSatAntiSpamUI() {
+  const sType = appData.config.sessionType || 'who_is_it';
   const verifyBox = document.getElementById('satAntiSpamVerifyBox');
   const pinWrap = document.getElementById('satVerifyPinWrap');
   const coupWrap = document.getElementById('satVerifyCouponWrap');
   const lockAlert = document.getElementById('satDeviceLockedAlert');
   const submitBtn = document.getElementById('submitBtn');
 
-  const needPin = Boolean(appData.config.satRequirePin);
-  const needCoup = Boolean(appData.config.satRequireCoupon);
+  const tokenModeActive = isTokenVerifyEnabledForMode();
+  const needPin = tokenModeActive && Boolean(appData.config.satRequirePin);
+  const needCoup = tokenModeActive && Boolean(appData.config.satRequireCoupon);
   const hasVerify = needPin || needCoup;
   if (verifyBox) verifyBox.classList.toggle('hidden', !hasVerify);
   if (pinWrap) pinWrap.classList.toggle('hidden', !needPin);
@@ -2376,7 +2386,7 @@ function syncSatAntiSpamUI() {
   const triggerWrap = document.getElementById('satOpenPopupTriggerWrap');
   if (triggerWrap) triggerWrap.classList.toggle('hidden', !hasVerify);
 
-  const isLocked = Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
+  const isLocked = sType === 'satisfaction' && Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
   if (lockAlert) {
     lockAlert.classList.toggle('hidden', !isLocked);
     if (isLocked) {
