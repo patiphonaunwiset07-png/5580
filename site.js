@@ -198,8 +198,21 @@ function mapStudentRow(s) {
 
 window.onload = async () => {
   const urlParams = new URLSearchParams(window.location.search);
-  const rawSess = parseInt(urlParams.get('session') || '1', 10);
-  activeSessionId = Number.isFinite(rawSess) && rawSess > 0 ? rawSess : 1;
+  const rawSessParam = urlParams.get('session');
+  const parsedSess = rawSessParam ? parseInt(rawSessParam, 10) : NaN;
+  const savedAdminSess = parseInt(localStorage.getItem('who_is_it_admin_session_id') || '', 10);
+  const savedSiteSess = parseInt(localStorage.getItem('who_is_it_last_session_id') || '', 10);
+
+  if (Number.isFinite(parsedSess) && parsedSess > 0) {
+    activeSessionId = parsedSess;
+  } else if (Number.isFinite(savedAdminSess) && savedAdminSess > 0) {
+    activeSessionId = savedAdminSess;
+  } else if (Number.isFinite(savedSiteSess) && savedSiteSess > 0) {
+    activeSessionId = savedSiteSess;
+  } else {
+    activeSessionId = 1;
+  }
+  localStorage.setItem('who_is_it_last_session_id', String(activeSessionId));
   lockedRoomFromUrl = (urlParams.get('room') || '').trim().slice(0, 60);
   const rawSt = parseInt(urlParams.get('st') || '', 10);
   preselectedStudentIdFromUrl = Number.isFinite(rawSt) && rawSt > 0 ? rawSt : null;
@@ -378,6 +391,11 @@ async function handleRealtimeUpdate(sourceTable) {
     populateMyStatsStudents(true);
 
     // 1. ตรวจสอบการเปิด/ปิดระบบแบบเรียลไทม์
+    const curStoredSess = parseInt(localStorage.getItem('who_is_it_last_session_id') || '', 10) || parseInt(localStorage.getItem('who_is_it_admin_session_id') || '', 10);
+    if (curStoredSess && curStoredSess !== activeSessionId && !new URLSearchParams(window.location.search).get('session')) {
+      activeSessionId = curStoredSess;
+      await fetchAllSurveyData(false);
+    }
     if (!isSurveyOpenNow() && !onStep3) {
       document.getElementById('step1').classList.add('hidden');
       document.getElementById('step2').classList.add('hidden');
