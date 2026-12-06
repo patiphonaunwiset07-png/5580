@@ -284,7 +284,11 @@ async function fetchAllSurveyData(isInitial = false) {
   const questions = (qRes.data || []).map(q => ({
     id: q.id,
     title: q.title,
-    badgeTitle: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น'
+    badgeTitle: q.badge_title || 'ผู้ได้รับรางวัลดีเด่น',
+    questionType: q.question_type || 'default',
+    options: Array.isArray(q.options_json) ? q.options_json : [],
+    correctAnswer: q.correct_answer || '',
+    points: Number(q.points) || 1
   }));
 
   const submittedNames = (respRes.data || []).map(r => `${(r.classroom || 'ทั่วไป').trim()}::${(r.full_name || '').trim()}`);
@@ -306,17 +310,21 @@ async function fetchAllSurveyData(isInitial = false) {
       useNickname: settings.use_nickname !== false,
       allowMyStats: settings.allow_my_stats !== false,
       closeAt: settings.close_at || null,
-      allowTextAnswer: Boolean(settings.allow_text_answer)
+      allowTextAnswer: Boolean(settings.allow_text_answer),
+      sessionType: settings.session_type || 'who_is_it',
+      showQuizResult: settings.show_quiz_result !== false
     }
   };
 
-  const isTextMode = Boolean(settings.allow_text_answer);
+  const sType = appData.config.sessionType;
+  const isTextMode = sType === 'who_is_it' && Boolean(settings.allow_text_answer);
+  const isSingleChoiceMode = sType === 'satisfaction' || sType === 'quiz' || isTextMode;
   if (isInitial) {
-    answers = questions.map(() => (isTextMode ? '' : []));
+    answers = questions.map(() => (isSingleChoiceMode ? '' : []));
   } else {
     answers = questions.map((_, idx) => {
       const cur = answers[idx];
-      if (isTextMode) {
+      if (isSingleChoiceMode) {
         if (typeof cur === 'string') return cur;
         if (Array.isArray(cur)) return cur.join(', ');
         return '';
@@ -746,25 +754,137 @@ function isAnswerFilled(val) {
   return false;
 }
 
+function selectSingleChoiceAnswer(qIdx, value) {
+  answers[qIdx] = String(value);
+  if (typeof saveDraftToLocal === 'function') saveDraftToLocal();
+  renderQuestions();
+  updateProgress();
+}
+
 function renderQuestions() {
   const container = document.getElementById('questionsList');
   container.innerHTML = '';
-  const isTextMode = Boolean(appData.config.allowTextAnswer);
+  const sType = appData.config.sessionType || 'who_is_it';
+  const isTextMode = sType === 'who_is_it' && Boolean(appData.config.allowTextAnswer);
+  const hidePeerSearch = sType !== 'who_is_it' || isTextMode;
 
-  // ซ่อนแถบค้นหาชื่อเพื่อนในโหมดพิมพ์ข้อความ
+  // ซ่อนแถบค้นหาชื่อเพื่อนเมื่อไม่ใช่โหมดเลือกเพื่อน
   const searchWrap = document.getElementById('searchNickInput')?.closest('.mb-4, .card-surface');
   if (searchWrap && searchWrap.id !== 'questionsList') {
-    searchWrap.classList.toggle('hidden', isTextMode);
+    searchWrap.classList.toggle('hidden', hidePeerSearch);
   }
+
+  // ซ่อนปุ่มดูผลโหวตของฉันเมื่อไม่ใช่โหมดใครเอ่ย
+  document.querySelectorAll('.my-stats-trigger').forEach(el => {
+    el.classList.toggle('hidden', sType !== 'who_is_it' || !appData.config.allowMyStats);
+  });
 
   const filteredPeers = searchKeyword
     ? appData.peerChoices.filter(p => p.searchKey.includes(searchKeyword))
     : appData.peerChoices;
 
+  const RATING_LEVELS = [
+    { val: '5', label: '5', desc: 'มากที่สุด' },
+    { val: '4', label: '4', desc: 'มาก' },
+    { val: '3', label: '3', desc: 'ปานกลาง' },
+    { val: '2', label: '2', desc: 'น้อย' },
+    { val: '1', label: '1', desc: 'น้อยที่สุด' }
+  ];
+
   appData.questions.forEach((qObj, qIdx) => {
     const card = document.createElement('div');
     card.id = `qCard_${qIdx}`;
     card.className = 'card-surface rounded-2xl shadow-sm p-4 border transition';
+
+    // โหมด 1: แบบประเมินความพึงพอใจ (ระดับ 1-5 หรือ ข้อเสนอแนะพิมพ์ข้อความ)
+    if (sType === 'satisfaction') {
+      const val = typeof answers[qIdx] === 'string' ? answers[qIdx] : '';
+      if (qObj.questionType === 'comment') {
+        const filled = val.trim().length > 0;
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-2.5">
+            <h3 class="text-sm font-semibold">${escapeHtml(qObj.title)}</h3>
+            <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+              ${filled ? 'กรอกแล้ว' : 'ข้อเสนอแนะ'}
+            </span>
+          </div>
+          <textarea rows="3" oninput="onTextAnswerChange(${qIdx}, this.value)"
+            placeholder="พิมพ์ข้อเสนอแนะเพิ่มเติม (หากไม่มีให้พิมพ์ - )..."
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800">${escapeHtmlAttr(val)}</textarea>
+        `;
+        container.appendChild(card);
+        return;
+      }
+
+      const filled = ['1', '2', '3', '4', '5'].includes(val);
+      const btnsHtml = RATING_LEVELS.map(r => {
+        const active = val === r.val;
+        return `
+          <button type="button" onclick="selectSingleChoiceAnswer(${qIdx}, '${r.val}')"
+            class="flex flex-col items-center justify-center py-2.5 px-1 rounded-xl border text-center transition ${
+              active
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm scale-[1.02]'
+                : 'bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+            }">
+            <span class="text-base font-bold leading-none">${r.label}</span>
+            <span class="text-[10px] mt-1 ${active ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'}">${r.desc}</span>
+          </button>
+        `;
+      }).join('');
+
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <h3 class="text-sm font-semibold">${escapeHtml(qObj.title)}</h3>
+          <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+            ${filled ? `ให้ ${val} คะแนน` : 'ยังไม่ประเมิน'}
+          </span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5 sm:gap-2">${btnsHtml}</div>
+      `;
+      container.appendChild(card);
+      return;
+    }
+
+    // โหมด 2: แบบทดสอบออนไลน์ (ปรนัย ก ข ค ง)
+    if (sType === 'quiz') {
+      const val = typeof answers[qIdx] === 'string' ? answers[qIdx] : '';
+      const filled = val.trim().length > 0;
+      const choiceKeys = ['ก', 'ข', 'ค', 'ง'];
+      const opts = Array.isArray(qObj.options) ? qObj.options : [];
+      const choicesHtml = choiceKeys.map((k, idx) => {
+        const optText = (opts[idx] || '').trim();
+        if (!optText && idx >= 2) return '';
+        const active = val === k;
+        return `
+          <button type="button" onclick="selectSingleChoiceAnswer(${qIdx}, '${k}')"
+            class="w-full text-left px-3.5 py-2.5 rounded-xl border flex items-center gap-3 transition ${
+              active
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                : 'bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+            }">
+            <span class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+              active ? 'bg-white text-indigo-700' : 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300'
+            }">${k}</span>
+            <span class="text-xs sm:text-sm font-medium">${escapeHtml(optText || `ตัวเลือก ${k}`)}</span>
+          </button>
+        `;
+      }).join('');
+
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-sm font-semibold">${escapeHtml(qObj.title)}</h3>
+            <span class="text-[11px] text-slate-400">(${qObj.points || 1} คะแนน)</span>
+          </div>
+          <span class="shrink-0 text-[11px] px-2 py-0.5 rounded-full ${filled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'}">
+            ${filled ? `ตอบ ${val}` : 'ยังไม่ตอบ'}
+          </span>
+        </div>
+        <div class="space-y-2">${choicesHtml}</div>
+      `;
+      container.appendChild(card);
+      return;
+    }
 
     if (isTextMode) {
       const val = typeof answers[qIdx] === 'string' ? answers[qIdx] : (Array.isArray(answers[qIdx]) ? answers[qIdx].join(', ') : '');
@@ -875,8 +995,14 @@ async function submitForm() {
     updateAutoCloseUI();
     return showToast('หมดเวลาการทำแบบสอบถามแล้ว ไม่สามารถส่งคำตอบได้', true);
   }
-  const isTextMode = Boolean(appData.config.allowTextAnswer);
-  const missingIdx = answers.findIndex(a => !isAnswerFilled(a));
+  const sType = appData.config.sessionType || 'who_is_it';
+  const isTextMode = sType === 'who_is_it' && Boolean(appData.config.allowTextAnswer);
+  const isSingleChoiceMode = sType === 'satisfaction' || sType === 'quiz' || isTextMode;
+
+  const missingIdx = answers.findIndex((a, idx) => {
+    if (sType === 'satisfaction' && appData.questions[idx]?.questionType === 'comment') return false;
+    return !isAnswerFilled(a);
+  });
   if (missingIdx !== -1) {
     const el = document.getElementById(`qCard_${missingIdx}`);
     el.classList.add('ring-2', 'ring-rose-500');
@@ -885,7 +1011,7 @@ async function submitForm() {
     return;
   }
 
-  if (!isTextMode && appData.config.preventSameVoteAll && answers.length >= 5) {
+  if (sType === 'who_is_it' && !isTextMode && appData.config.preventSameVoteAll && answers.length >= 5) {
     const signatures = answers.map(a => Array.isArray(a) ? [...a].sort().join(',') : String(a));
     const allIdentical = signatures.every(sig => sig === signatures[0] && sig !== 'ไม่มี');
     if (allIdentical) {
@@ -894,9 +1020,26 @@ async function submitForm() {
     }
   }
 
-  const normalizedAnswers = isTextMode
+  const normalizedAnswers = isSingleChoiceMode
     ? answers.map(a => (typeof a === 'string' ? a.trim() : (Array.isArray(a) ? a.join(', ') : '')))
     : answers;
+
+  let computedScore = null;
+  let computedMaxScore = null;
+  const quizReviewItems = [];
+  if (sType === 'quiz') {
+    computedScore = 0;
+    computedMaxScore = 0;
+    appData.questions.forEach((qObj, idx) => {
+      const pts = Number(qObj.points) || 1;
+      const ans = normalizedAnswers[idx] || '';
+      const corr = (qObj.correctAnswer || '').trim();
+      const isCorrect = corr && ans === corr;
+      computedMaxScore += pts;
+      if (isCorrect) computedScore += pts;
+      quizReviewItems.push({ title: qObj.title, ans, corr, isCorrect, pts });
+    });
+  }
 
   const btn = document.getElementById('submitBtn');
   btn.disabled = true;
@@ -924,7 +1067,7 @@ async function submitForm() {
       selectedStudent.nickname = userNickname;
     }
 
-    const { error } = await db.from('responses').insert([{
+    const insertPayload = {
       session_id: activeSessionId,
       classroom: selectedStudent.classroom,
       no: selectedStudent.no,
@@ -932,13 +1075,60 @@ async function submitForm() {
       full_name: selectedStudent.fullName,
       nickname: userNickname || '',
       answers: normalizedAnswers
-    }]);
+    };
+    if (sType === 'quiz') {
+      insertPayload.score = computedScore;
+      insertPayload.max_score = computedMaxScore;
+    }
+
+    const { error } = await db.from('responses').insert([insertPayload]);
 
     if (error) throw error;
 
     localStorage.removeItem(getDraftKey());
     document.getElementById('step2').classList.add('hidden');
     document.getElementById('progressContainer').classList.add('hidden');
+
+    const s3Title = document.getElementById('step3Title');
+    const s3Sub = document.getElementById('step3Subtitle');
+    const quizBox = document.getElementById('quizResultSummaryBox');
+    if (sType === 'quiz') {
+      if (s3Title) s3Title.textContent = 'ส่งคำตอบแบบทดสอบเรียบร้อย!';
+      if (s3Sub) s3Sub.textContent = 'ระบบตรวจคำตอบและบันทึกคะแนนเรียบร้อยแล้ว';
+      if (quizBox) {
+        if (appData.config.showQuizResult !== false) {
+          const pct = computedMaxScore > 0 ? Math.round((computedScore / computedMaxScore) * 100) : 0;
+          const itemsHtml = quizReviewItems.map((it, i) => `
+            <div class="flex items-start justify-between gap-2 text-xs py-1.5 border-b border-indigo-100 dark:border-indigo-900/60 last:border-0">
+              <span class="text-slate-700 dark:text-slate-200">${i + 1}. ${escapeHtml(it.title)}</span>
+              <span class="shrink-0 font-bold ${it.isCorrect ? 'text-emerald-600' : 'text-rose-600'}">
+                ${it.isCorrect ? `✓ ตอบ ${escapeHtml(it.ans)}` : `✕ ตอบ ${escapeHtml(it.ans || '-')} (เฉลย ${escapeHtml(it.corr || '-')})`}
+              </span>
+            </div>
+          `).join('');
+          quizBox.innerHTML = `
+            <div class="text-center pb-2 border-b border-indigo-200 dark:border-indigo-800">
+              <div class="text-xs font-semibold text-indigo-600 dark:text-indigo-300">คะแนนสอบของคุณ</div>
+              <div class="text-3xl font-extrabold text-indigo-700 dark:text-indigo-200 mt-0.5">${computedScore} <span class="text-base font-normal text-slate-500">/ ${computedMaxScore} คะแนน (${pct}%)</span></div>
+            </div>
+            <div class="max-h-56 overflow-y-auto pr-1">${itemsHtml}</div>
+          `;
+          quizBox.classList.remove('hidden');
+        } else {
+          quizBox.innerHTML = '<div class="text-center text-xs text-slate-600 dark:text-slate-300">ครูผู้สอนปิดการแสดงคะแนนทันทีหลังสอบ ระบบบันทึกคำตอบของคุณเรียบร้อยแล้ว</div>';
+          quizBox.classList.remove('hidden');
+        }
+      }
+    } else if (sType === 'satisfaction') {
+      if (s3Title) s3Title.textContent = 'ส่งแบบประเมินความพึงพอใจเรียบร้อย!';
+      if (s3Sub) s3Sub.textContent = 'ขอบคุณสำหรับความคิดเห็นและผลการประเมินของคุณ';
+      quizBox?.classList.add('hidden');
+    } else {
+      if (s3Title) s3Title.textContent = 'ส่งแบบสอบถามเรียบร้อย!';
+      if (s3Sub) s3Sub.textContent = 'ข้อมูลของคุณถูกบันทึกลงฐานข้อมูลเรียบร้อยแล้ว';
+      quizBox?.classList.add('hidden');
+    }
+
     document.getElementById('step3').classList.remove('hidden');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 

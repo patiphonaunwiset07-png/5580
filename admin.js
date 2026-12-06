@@ -533,7 +533,8 @@ function renderSessionDropdown() {
     const teacherName = getTeacherDisplayNameForSession(s);
     const alreadyHasName = teacherName && rawTitle.toLowerCase().includes(teacherName.toLowerCase());
     const teacherSuffix = (teacherName && !alreadyHasName) ? ` ${teacherName}` : '';
-    opt.textContent = `#${seqNo} • ${rawTitle}${teacherSuffix}`;
+    const modeTag = s.session_type === 'satisfaction' ? ' [⭐ ประเมิน]' : s.session_type === 'quiz' ? ' [📝 ข้อสอบ]' : '';
+    opt.textContent = `#${seqNo}${modeTag} • ${rawTitle}${teacherSuffix}`;
     if (s.id === activeAdminSessionId) opt.selected = true;
     sel.appendChild(opt);
   });
@@ -572,6 +573,7 @@ function closeCreateSessionModal() {
 }
 
 async function createNewSession() {
+  const session_type = (document.getElementById('newSessType')?.value || 'who_is_it').trim();
   const title = (document.getElementById('newSessTitle')?.value || '').trim();
   const subtitle = (document.getElementById('newSessSubtitle')?.value || '').trim();
   const copyQ = Boolean(document.getElementById('newSessCopyQuestions')?.checked);
@@ -590,8 +592,9 @@ async function createNewSession() {
       .insert([{
         owner_id: user?.id || null,
         owner_email: user?.email || '',
+        session_type,
         title,
-        subtitle: subtitle || 'เลือกชื่อเพื่อนตามความรู้สึกจริง'
+        subtitle: subtitle || (session_type === 'satisfaction' ? 'กรุณาเลือกระดับความพึงพอใจตามความเป็นจริง' : session_type === 'quiz' ? 'เลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว' : 'เลือกชื่อเพื่อนตามความรู้สึกจริง')
       }])
       .select()
       .single();
@@ -609,7 +612,12 @@ async function createNewSession() {
       }));
       await db.from('questions').insert(qRows);
     } else {
-      const qRows = DEFAULT_STARTER_QUESTIONS.map(q => ({ ...q, session_id: newId }));
+      const starterPool = session_type === 'satisfaction'
+        ? DEFAULT_SATISFACTION_QUESTIONS
+        : session_type === 'quiz'
+          ? DEFAULT_QUIZ_QUESTIONS
+          : DEFAULT_STARTER_QUESTIONS;
+      const qRows = starterPool.map(q => ({ ...q, session_id: newId }));
       await db.from('questions').insert(qRows);
     }
 
@@ -978,6 +986,12 @@ async function loadDashboard(isRealtime = false) {
     if (!isEditingStudents) renderFilteredStudents();
     if (!isEditingQuestions) renderQuestionsManageList(questions);
 
+    // สรุปผลตามโหมด (ใครเอ่ย / ประเมินความพึงพอใจ / แบบทดสอบ)
+    if (typeof renderSpecialModeSummary === 'function') {
+      renderSpecialModeSummary(settings.session_type || 'who_is_it', activeQuestions, students, responses);
+    }
+    if (typeof syncQuestionFormByMode === 'function') syncQuestionFormByMode();
+
     // กราฟแท่ง Top 10
     renderChart(leaderboard.slice(0, 10));
 
@@ -993,6 +1007,8 @@ async function loadDashboard(isRealtime = false) {
       document.getElementById('set_isOpen').checked = Boolean(settings.is_open);
       const useNickEl = document.getElementById('set_useNickname');
       if (useNickEl) useNickEl.checked = settings.use_nickname !== false;
+      const showQuizEl = document.getElementById('set_showQuizResult');
+      if (showQuizEl) showQuizEl.checked = settings.show_quiz_result !== false;
       const allowStatsEl = document.getElementById('set_allowMyStats');
       if (allowStatsEl) allowStatsEl.checked = settings.allow_my_stats !== false;
       const closeAtEl = document.getElementById('set_closeAt');
@@ -2416,25 +2432,117 @@ function exportStudentsPinSheet() {
 
 // ================= จัดการคำถาม (Dynamic CMS) =================
 function renderQuestionsManageList(questions) {
-  document.getElementById('questionsManageList').innerHTML = questions.map(q => `
-    <div class="border dark:border-slate-700 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/60 flex flex-col sm:flex-row gap-2 items-center">
-      <input type="number" value="${q.sort_order}" onchange="updateQuestionField(${q.id}, 'sort_order', Number(this.value))"
-        class="w-16 text-center rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs bg-white dark:bg-slate-800" title="ลำดับ" />
-      <input type="text" value="${escapeHtml(q.title)}" onchange="updateQuestionField(${q.id}, 'title', this.value)"
-        class="flex-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
-      <input type="text" value="${escapeHtml(q.badge_title || '')}" onchange="updateQuestionField(${q.id}, 'badge_title', this.value)"
-        class="w-full sm:w-56 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" placeholder="ชื่อรางวัล" />
-      <button onclick="deleteQuestionItem(${q.id})" class="text-rose-600 hover:underline text-xs px-2 shrink-0">ลบ</button>
-    </div>
-  `).join('');
+  const sType = getActiveSessionType();
+  document.getElementById('questionsManageList').innerHTML = questions.map(q => {
+    if (sType === 'satisfaction') {
+      const qType = q.question_type || 'rating';
+      return `
+        <div class="border dark:border-slate-700 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/60 flex flex-col sm:flex-row gap-2 items-center">
+          <input type="number" value="${q.sort_order}" onchange="updateQuestionField(${q.id}, 'sort_order', Number(this.value))"
+            class="w-16 text-center rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs bg-white dark:bg-slate-800" title="ลำดับ" />
+          <input type="text" value="${escapeHtml(q.title)}" onchange="updateQuestionField(${q.id}, 'title', this.value)"
+            class="flex-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
+          <select onchange="updateQuestionField(${q.id}, 'question_type', this.value)" class="w-full sm:w-48 rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800">
+            <option value="rating" ${qType === 'rating' ? 'selected' : ''}>⭐ ระดับคะแนน 1–5</option>
+            <option value="comment" ${qType === 'comment' ? 'selected' : ''}>💬 ข้อเสนอแนะพิมพ์ข้อความ</option>
+          </select>
+          <button onclick="deleteQuestionItem(${q.id})" class="text-rose-600 hover:underline text-xs px-2 shrink-0">ลบ</button>
+        </div>
+      `;
+    }
+
+    if (sType === 'quiz') {
+      const opts = Array.isArray(q.options_json) ? q.options_json : ['', '', '', ''];
+      const corr = q.correct_answer || 'ก';
+      return `
+        <div class="border dark:border-slate-700 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/60 space-y-2">
+          <div class="flex flex-col sm:flex-row gap-2 items-center">
+            <input type="number" value="${q.sort_order}" onchange="updateQuestionField(${q.id}, 'sort_order', Number(this.value))"
+              class="w-16 text-center rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs bg-white dark:bg-slate-800" title="ลำดับ" />
+            <input type="text" value="${escapeHtml(q.title)}" onchange="updateQuestionField(${q.id}, 'title', this.value)"
+              class="flex-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-800" />
+            <select onchange="updateQuestionField(${q.id}, 'correct_answer', this.value)" class="w-full sm:w-28 rounded-lg border border-emerald-300 dark:border-emerald-700 px-2 py-1.5 text-xs font-bold bg-emerald-50/50 dark:bg-slate-800">
+              <option value="ก" ${corr === 'ก' ? 'selected' : ''}>เฉลย: ก</option>
+              <option value="ข" ${corr === 'ข' ? 'selected' : ''}>เฉลย: ข</option>
+              <option value="ค" ${corr === 'ค' ? 'selected' : ''}>เฉลย: ค</option>
+              <option value="ง" ${corr === 'ง' ? 'selected' : ''}>เฉลย: ง</option>
+            </select>
+            <input type="number" min="0.5" step="0.5" value="${q.points || 1}" onchange="updateQuestionField(${q.id}, 'points', Number(this.value) || 1)"
+              class="w-full sm:w-20 text-center rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs bg-white dark:bg-slate-800" title="คะแนน" />
+            <button onclick="deleteQuestionItem(${q.id})" class="text-rose-600 hover:underline text-xs px-2 shrink-0">ลบ</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-0 sm:pl-18">
+            <input type="text" value="${escapeHtml(opts[0] || '')}" onchange="updateQuizOptionField(${q.id}, 0, this.value)" placeholder="ก." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            <input type="text" value="${escapeHtml(opts[1] || '')}" onchange="updateQuizOptionField(${q.id}, 1, this.value)" placeholder="ข." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            <input type="text" value="${escapeHtml(opts[2] || '')}" onchange="updateQuizOptionField(${q.id}, 2, this.value)" placeholder="ค." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            <input type="text" value="${escapeHtml(opts[3] || '')}" onchange="updateQuizOptionField(${q.id}, 3, this.value)" placeholder="ง." class="rounded-lg border border-slate-300 dark:border-slate-600 px-2.5 py-1 text-xs bg-white dark:bg-slate-800" />
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="border dark:border-slate-700 rounded-xl p-3 bg-slate-50 dark:bg-slate-800/60 flex flex-col sm:flex-row gap-2 items-center">
+        <input type="number" value="${q.sort_order}" onchange="updateQuestionField(${q.id}, 'sort_order', Number(this.value))"
+          class="w-16 text-center rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1.5 text-xs bg-white dark:bg-slate-800" title="ลำดับ" />
+        <input type="text" value="${escapeHtml(q.title)}" onchange="updateQuestionField(${q.id}, 'title', this.value)"
+          class="flex-1 w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" />
+        <input type="text" value="${escapeHtml(q.badge_title || '')}" onchange="updateQuestionField(${q.id}, 'badge_title', this.value)"
+          class="w-full sm:w-56 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-1.5 text-xs bg-white dark:bg-slate-800" placeholder="ชื่อรางวัล" />
+        <button onclick="deleteQuestionItem(${q.id})" class="text-rose-600 hover:underline text-xs px-2 shrink-0">ลบ</button>
+      </div>
+    `;
+  }).join('');
 }
 
 async function addQuestionItem() {
+  const sType = getActiveSessionType();
+  const nextOrder = (dashboardCache?.questions?.length || 0) + 1;
+
+  if (sType === 'satisfaction') {
+    const title = (document.getElementById('newSatTitle')?.value || '').trim();
+    const question_type = document.getElementById('newSatType')?.value || 'rating';
+    if (!title) return showToast('กรุณากรอกหัวข้อประเมิน', true);
+    const { error } = await db.from('questions').insert([{ session_id: activeAdminSessionId, sort_order: nextOrder, title, question_type, is_active: true }]);
+    if (error) return showToast('เพิ่มหัวข้อไม่สำเร็จ: ' + error.message, true);
+    document.getElementById('newSatTitle').value = '';
+    showToast('เพิ่มหัวข้อประเมินเรียบร้อยแล้ว');
+    return loadDashboard();
+  }
+
+  if (sType === 'quiz') {
+    const title = (document.getElementById('newQuizTitle')?.value || '').trim();
+    const optA = (document.getElementById('newQuizOptA')?.value || '').trim();
+    const optB = (document.getElementById('newQuizOptB')?.value || '').trim();
+    const optC = (document.getElementById('newQuizOptC')?.value || '').trim();
+    const optD = (document.getElementById('newQuizOptD')?.value || '').trim();
+    const correct_answer = document.getElementById('newQuizCorrect')?.value || 'ก';
+    const points = Number(document.getElementById('newQuizPoints')?.value) || 1;
+    if (!title) return showToast('กรุณากรอกโจทย์คำถามข้อสอบ', true);
+    if (!optA || !optB) return showToast('กรุณากรอกตัวเลือก ก และ ข อย่างน้อย 2 ข้อ', true);
+    const { error } = await db.from('questions').insert([{
+      session_id: activeAdminSessionId,
+      sort_order: nextOrder,
+      title,
+      question_type: 'choice',
+      options_json: [optA, optB, optC, optD],
+      correct_answer,
+      points,
+      is_active: true
+    }]);
+    if (error) return showToast('เพิ่มข้อสอบไม่สำเร็จ: ' + error.message, true);
+    ['newQuizTitle', 'newQuizOptA', 'newQuizOptB', 'newQuizOptC', 'newQuizOptD'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    showToast('เพิ่มข้อสอบเรียบร้อยแล้ว');
+    return loadDashboard();
+  }
+
   const title = document.getElementById('newQTitle').value.trim();
   const badge_title = document.getElementById('newQBadge').value.trim() || 'ผู้ได้รับรางวัลดีเด่น';
   if (!title) return showToast('กรุณากรอกข้อความคำถาม', true);
 
-  const nextOrder = (dashboardCache?.questions?.length || 0) + 1;
   const { error } = await db.from('questions').insert([{ session_id: activeAdminSessionId, sort_order: nextOrder, title, badge_title, is_active: true }]);
   if (error) return showToast('เพิ่มคำถามไม่สำเร็จ: ' + error.message, true);
 
@@ -2801,6 +2909,7 @@ async function saveAdminSettings() {
       is_open: document.getElementById('set_isOpen').checked,
       use_nickname: document.getElementById('set_useNickname') ? document.getElementById('set_useNickname').checked : true,
       allow_my_stats: document.getElementById('set_allowMyStats') ? document.getElementById('set_allowMyStats').checked : true,
+      show_quiz_result: document.getElementById('set_showQuizResult') ? document.getElementById('set_showQuizResult').checked : true,
       close_at: document.getElementById('set_closeAt')?.value ? new Date(document.getElementById('set_closeAt').value).toISOString() : null,
       allow_text_answer: document.getElementById('set_allowTextAnswer') ? document.getElementById('set_allowTextAnswer').checked : false,
       max_select: Math.max(1, Math.min(10, Number(document.getElementById('set_maxSelect').value) || 3)),
@@ -4145,5 +4254,286 @@ async function deleteDevMessage(id) {
     showToast('ลบข้อความเรียบร้อยแล้ว');
   } catch (err) {
     showToast('ลบไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+
+// ================= โหมดแบบประเมินความพึงพอใจ & แบบทดสอบออนไลน์ (v62) =================
+const DEFAULT_SATISFACTION_QUESTIONS = [
+  { sort_order: 1, title: '1. ด้านเนื้อหาและความรู้ที่ได้รับมีความเหมาะสมและเป็นประโยชน์', question_type: 'rating', is_active: true },
+  { sort_order: 2, title: '2. ด้านการถ่ายทอดและการจัดกิจกรรมมีความน่าสนใจเข้าใจง่าย', question_type: 'rating', is_active: true },
+  { sort_order: 3, title: '3. ด้านสื่อ อุปกรณ์ และสิ่งอำนวยความสะดวกมีความพร้อมเหมาะสม', question_type: 'rating', is_active: true },
+  { sort_order: 4, title: '4. ด้านระยะเวลาในการจัดกิจกรรมมีความเหมาะสม', question_type: 'rating', is_active: true },
+  { sort_order: 5, title: '5. ความพึงพอใจในภาพรวมของกิจกรรม/การเรียนการสอนครั้งนี้', question_type: 'rating', is_active: true },
+  { sort_order: 6, title: '6. ข้อเสนอแนะเพิ่มเติมเพื่อการพัฒนาปรับปรุง', question_type: 'comment', is_active: true }
+];
+
+const DEFAULT_QUIZ_QUESTIONS = [
+  { sort_order: 1, title: '1. ข้อใดคือตัวอย่างของอุปกรณ์รับข้อมูล (Input Unit) ของคอมพิวเตอร์', question_type: 'choice', options_json: ['จอภาพ (Monitor)', 'แป้นพิมพ์ (Keyboard)', 'เครื่องพิมพ์ (Printer)', 'ลำโพง (Speaker)'], correct_answer: 'ข', points: 1, is_active: true },
+  { sort_order: 2, title: '2. หน่วยความจำใดทำหน้าที่เก็บข้อมูลชั่วคราวขณะเปิดใช้งานโปรแกรม', question_type: 'choice', options_json: ['RAM', 'ROM', 'Hard Disk', 'Flash Drive'], correct_answer: 'ก', points: 1, is_active: true }
+];
+
+function getActiveSessionType() {
+  return dashboardCache?.settings?.session_type || 'who_is_it';
+}
+
+function onNewSessionTypeChange(val) {
+  const titleEl = document.getElementById('newSessTitle');
+  const subEl = document.getElementById('newSessSubtitle');
+  const copyQEl = document.getElementById('newSessCopyQuestions');
+  const curType = getActiveSessionType();
+  if (copyQEl) copyQEl.checked = (val === curType);
+
+  if (val === 'satisfaction') {
+    if (titleEl && !titleEl.value) titleEl.placeholder = 'เช่น แบบประเมินความพึงพอใจกิจกรรม / รายวิชา';
+    if (subEl) subEl.value = 'กรุณาเลือกระดับความพึงพอใจตามความเป็นจริง (5 = มากที่สุด, 1 = น้อยที่สุด)';
+  } else if (val === 'quiz') {
+    if (titleEl && !titleEl.value) titleEl.placeholder = 'เช่น แบบทดสอบก่อนเรียน / หลังเรียน หน่วยที่ 1';
+    if (subEl) subEl.value = 'เลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว';
+  } else {
+    if (titleEl && !titleEl.value) titleEl.placeholder = 'เช่น แบบสอบถามใครเอ่ย ภาคเรียนที่ 2/2569';
+    if (subEl) subEl.value = 'เลือกชื่อเพื่อนตามความรู้สึกจริง';
+  }
+}
+
+function syncQuestionFormByMode() {
+  const sType = getActiveSessionType();
+  const badge = document.getElementById('addQModeBadge');
+  const fWho = document.getElementById('addQForm_who_is_it');
+  const fSat = document.getElementById('addQForm_satisfaction');
+  const fQuiz = document.getElementById('addQForm_quiz');
+
+  fWho?.classList.toggle('hidden', sType !== 'who_is_it');
+  fSat?.classList.toggle('hidden', sType !== 'satisfaction');
+  fQuiz?.classList.toggle('hidden', sType !== 'quiz');
+
+  if (badge) {
+    if (sType === 'satisfaction') {
+      badge.textContent = 'โหมด: ⭐ ประเมินความพึงพอใจ (1–5)';
+      badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300';
+    } else if (sType === 'quiz') {
+      badge.textContent = 'โหมด: 📝 แบบทดสอบออนไลน์ (ก ข ค ง)';
+      badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300';
+    } else {
+      badge.textContent = 'โหมด: 👥 ใครเอ่ย';
+      badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300';
+    }
+  }
+}
+
+async function updateQuizOptionField(qId, optIdx, newVal) {
+  const q = (dashboardCache?.questions || []).find(item => item.id === qId);
+  if (!q) return;
+  const opts = Array.isArray(q.options_json) ? [...q.options_json] : ['', '', '', ''];
+  while (opts.length < 4) opts.push('');
+  opts[optIdx] = newVal;
+  q.options_json = opts;
+  const { error } = await db.from('questions').update({ options_json: opts }).eq('id', qId);
+  if (error) return showToast('บันทึกตัวเลือกไม่สำเร็จ: ' + error.message, true);
+  showToast('บันทึกตัวเลือกแล้ว');
+}
+
+function renderSpecialModeSummary(sType, activeQuestions, students, responses) {
+  const specialBox = document.getElementById('specialModeSummaryContainer');
+  const whoBox = document.getElementById('whoIsItSummaryContainer');
+  if (!specialBox || !whoBox) return;
+
+  if (sType === 'who_is_it') {
+    specialBox.classList.add('hidden');
+    whoBox.classList.remove('hidden');
+    return;
+  }
+
+  whoBox.classList.add('hidden');
+  specialBox.classList.remove('hidden');
+
+  if (sType === 'satisfaction') {
+    const ratingQs = activeQuestions.filter(q => (q.questionType || q.question_type) !== 'comment');
+    const commentQs = activeQuestions.filter(q => (q.questionType || q.question_type) === 'comment');
+
+    let totalSum = 0;
+    let totalCount = 0;
+
+    const rowsHtml = activeQuestions.map((qObj, qIdx) => {
+      if ((qObj.questionType || qObj.question_type) === 'comment') return '';
+      const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+      let qSum = 0, qCnt = 0;
+      responses.forEach(r => {
+        const ans = Array.isArray(r.answers) ? r.answers[qIdx] : '';
+        const num = Number(ans);
+        if (num >= 1 && num <= 5) {
+          dist[num] = (dist[num] || 0) + 1;
+          qSum += num;
+          qCnt++;
+          totalSum += num;
+          totalCount++;
+        }
+      });
+      const avg = qCnt > 0 ? (qSum / qCnt) : 0;
+      const level = avg >= 4.5 ? 'มากที่สุด' : avg >= 3.5 ? 'มาก' : avg >= 2.5 ? 'ปานกลาง' : avg >= 1.5 ? 'น้อย' : avg > 0 ? 'น้อยที่สุด' : '-';
+      return `
+        <tr>
+          <td class="px-3 py-2 font-medium">${escapeHtml(qObj.title)}</td>
+          <td class="px-2 py-2 text-center">${dist[5]}</td>
+          <td class="px-2 py-2 text-center">${dist[4]}</td>
+          <td class="px-2 py-2 text-center">${dist[3]}</td>
+          <td class="px-2 py-2 text-center">${dist[2]}</td>
+          <td class="px-2 py-2 text-center">${dist[1]}</td>
+          <td class="px-3 py-2 text-right font-bold text-indigo-600 dark:text-indigo-400">${avg > 0 ? avg.toFixed(2) : '-'}</td>
+          <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">${level}</span></td>
+        </tr>
+      `;
+    }).filter(Boolean).join('');
+
+    const overallAvg = totalCount > 0 ? (totalSum / totalCount) : 0;
+    const overallLevel = overallAvg >= 4.5 ? 'ระดับมากที่สุด' : overallAvg >= 3.5 ? 'ระดับมาก' : overallAvg >= 2.5 ? 'ระดับปานกลาง' : overallAvg >= 1.5 ? 'ระดับน้อย' : overallAvg > 0 ? 'ระดับน้อยที่สุด' : 'ยังไม่มีข้อมูล';
+
+    const commentsHtml = [];
+    activeQuestions.forEach((qObj, qIdx) => {
+      if ((qObj.questionType || qObj.question_type) !== 'comment') return;
+      responses.forEach(r => {
+        const txt = Array.isArray(r.answers) ? String(r.answers[qIdx] || '').trim() : '';
+        if (txt && txt !== '-') {
+          commentsHtml.push(`
+            <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs">
+              <div class="font-semibold text-slate-600 dark:text-slate-300 mb-0.5">${escapeHtml(formatFullName(r))} ${r.classroom ? `(${escapeHtml(r.classroom)})` : ''}</div>
+              <div class="text-slate-800 dark:text-slate-100">${escapeHtml(txt)}</div>
+            </div>
+          `);
+        }
+      });
+    });
+
+    specialBox.innerHTML = `
+      <div class="card-surface border rounded-2xl shadow-sm p-4 bg-gradient-to-r from-amber-50/70 to-indigo-50/70 dark:from-slate-800 dark:to-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-semibold text-slate-500">⭐ คะแนนความพึงพอใจเฉลี่ยรวม (เต็ม 5.00)</div>
+          <div class="text-3xl font-extrabold text-indigo-700 dark:text-indigo-300 mt-0.5">${overallAvg > 0 ? overallAvg.toFixed(2) : '0.00'} <span class="text-sm font-bold text-emerald-600">(${overallLevel})</span></div>
+        </div>
+        <div class="text-xs text-slate-500">จำนวนหัวข้อประเมิน ${ratingQs.length} ด้าน • ผู้ประเมิน ${responses.length} คน</div>
+      </div>
+
+      <div class="card-surface border rounded-2xl shadow-sm p-4 space-y-3">
+        <h4 class="font-bold text-sm">📊 สรุปผลความพึงพอใจรายข้อ</h4>
+        <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <tr>
+                <th class="px-3 py-2">รายการประเมิน</th>
+                <th class="px-2 py-2 text-center">5</th>
+                <th class="px-2 py-2 text-center">4</th>
+                <th class="px-2 py-2 text-center">3</th>
+                <th class="px-2 py-2 text-center">2</th>
+                <th class="px-2 py-2 text-center">1</th>
+                <th class="px-3 py-2 text-right">เฉลี่ย</th>
+                <th class="px-3 py-2 text-center">แปลผล</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y dark:divide-slate-700">${rowsHtml || '<tr><td colspan="8" class="px-3 py-6 text-center text-slate-400">ยังไม่มีรายการประเมิน</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      ${commentQs.length > 0 ? `
+      <div class="card-surface border rounded-2xl shadow-sm p-4 space-y-2.5">
+        <h4 class="font-bold text-sm">💬 ข้อเสนอแนะเพิ่มเติม (${commentsHtml.length} รายการ)</h4>
+        <div class="space-y-2 max-h-64 overflow-y-auto">${commentsHtml.join('') || '<div class="text-xs text-slate-400">ยังไม่มีข้อเสนอแนะเพิ่มเติม</div>'}</div>
+      </div>` : ''}
+    `;
+    return;
+  }
+
+  if (sType === 'quiz') {
+    const maxTotal = activeQuestions.reduce((s, q) => s + (Number(q.points) || 1), 0);
+    const scoredList = responses.map(r => {
+      let sc = 0;
+      activeQuestions.forEach((qObj, idx) => {
+        const ans = Array.isArray(r.answers) ? String(r.answers[idx] || '').trim() : '';
+        const corr = String(qObj.correct_answer || '').trim();
+        if (corr && ans === corr) sc += (Number(qObj.points) || 1);
+      });
+      return { ...r, calcScore: sc, maxScore: maxTotal };
+    }).sort((a, b) => b.calcScore - a.calcScore);
+
+    const avgScore = scoredList.length > 0 ? (scoredList.reduce((s, r) => s + r.calcScore, 0) / scoredList.length) : 0;
+    const maxGot = scoredList.length > 0 ? Math.max(...scoredList.map(r => r.calcScore)) : 0;
+    const minGot = scoredList.length > 0 ? Math.min(...scoredList.map(r => r.calcScore)) : 0;
+    const passCount = scoredList.filter(r => maxTotal > 0 && (r.calcScore / maxTotal) >= 0.5).length;
+
+    const studentRows = scoredList.map((r, i) => {
+      const pct = maxTotal > 0 ? Math.round((r.calcScore / maxTotal) * 100) : 0;
+      const passed = pct >= 50;
+      return `
+        <tr>
+          <td class="px-3 py-2 text-slate-500">${i + 1}</td>
+          <td class="px-3 py-2">${escapeHtml(r.classroom || '-')}</td>
+          <td class="px-3 py-2">${escapeHtml(r.no || '-')}</td>
+          <td class="px-3 py-2 font-semibold">${escapeHtml(formatFullName(r))}</td>
+          <td class="px-3 py-2 text-right font-bold text-indigo-600 dark:text-indigo-400">${r.calcScore} / ${maxTotal}</td>
+          <td class="px-3 py-2 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${passed ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${pct}% (${passed ? 'ผ่าน' : 'ไม่ผ่าน'})</span></td>
+        </tr>
+      `;
+    }).join('');
+
+    const itemStatsRows = activeQuestions.map((qObj, idx) => {
+      const corr = String(qObj.correct_answer || '').trim();
+      let rightCnt = 0;
+      responses.forEach(r => {
+        const ans = Array.isArray(r.answers) ? String(r.answers[idx] || '').trim() : '';
+        if (corr && ans === corr) rightCnt++;
+      });
+      const pct = responses.length > 0 ? Math.round((rightCnt / responses.length) * 100) : 0;
+      return `
+        <div class="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-800 px-3 py-2 rounded-lg border border-slate-100 dark:border-slate-700 text-xs">
+          <span>${escapeHtml(qObj.title)} <span class="text-emerald-600 font-bold">(เฉลย: ${escapeHtml(corr || '-')})</span></span>
+          <span class="shrink-0 font-bold ${pct >= 50 ? 'text-emerald-600' : 'text-amber-600'}">ตอบถูก ${rightCnt}/${responses.length} คน (${pct}%)</span>
+        </div>
+      `;
+    }).join('');
+
+    specialBox.innerHTML = `
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="card-surface border rounded-2xl p-3 text-center">
+          <div class="text-[11px] text-slate-500">คะแนนเฉลี่ย</div>
+          <div class="text-xl font-extrabold text-indigo-600 mt-0.5">${avgScore.toFixed(2)} <span class="text-xs font-normal">/ ${maxTotal}</span></div>
+        </div>
+        <div class="card-surface border rounded-2xl p-3 text-center">
+          <div class="text-[11px] text-slate-500">คะแนนสูงสุด</div>
+          <div class="text-xl font-extrabold text-emerald-600 mt-0.5">${maxGot}</div>
+        </div>
+        <div class="card-surface border rounded-2xl p-3 text-center">
+          <div class="text-[11px] text-slate-500">คะแนนต่ำสุด</div>
+          <div class="text-xl font-extrabold text-amber-600 mt-0.5">${minGot}</div>
+        </div>
+        <div class="card-surface border rounded-2xl p-3 text-center">
+          <div class="text-[11px] text-slate-500">ผ่านเกณฑ์ (≥50%)</div>
+          <div class="text-xl font-extrabold text-teal-600 mt-0.5">${passCount} / ${scoredList.length} คน</div>
+        </div>
+      </div>
+
+      <div class="card-surface border rounded-2xl shadow-sm p-4 space-y-3">
+        <h4 class="font-bold text-sm">🏆 ตารางคะแนนสอบรายบุคคล</h4>
+        <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <tr>
+                <th class="px-3 py-2">อันดับ</th>
+                <th class="px-3 py-2">ชั้น</th>
+                <th class="px-3 py-2">เลขที่</th>
+                <th class="px-3 py-2">ชื่อ-นามสกุล</th>
+                <th class="px-3 py-2 text-right">คะแนนที่ได้</th>
+                <th class="px-3 py-2 text-center">ผลประเมิน</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y dark:divide-slate-700">${studentRows || '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">ยังไม่มีผู้ส่งข้อสอบ</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-surface border rounded-2xl shadow-sm p-4 space-y-2">
+        <h4 class="font-bold text-sm">📌 วิเคราะห์รายข้อ (เปอร์เซ็นต์ตอบถูก)</h4>
+        ${itemStatsRows}
+      </div>
+    `;
   }
 }

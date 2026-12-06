@@ -618,3 +618,20 @@ create policy "Super admin manage developer messages" on public.developer_messag
   with check (public.is_super_admin());
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- อัปเดตโหมดแบบประเมินความพึงพอใจ และ แบบทดสอบออนไลน์ (v62)
+-- ==============================================================================
+alter table public.survey_sessions add column if not exists session_type text default 'who_is_it';
+alter table public.survey_sessions add column if not exists show_quiz_result boolean default true;
+
+alter table public.questions add column if not exists question_type text default 'default';
+alter table public.questions add column if not exists options_json jsonb default '[]'::jsonb;
+alter table public.questions add column if not exists correct_answer text default '';
+alter table public.questions add column if not exists points numeric default 1;
+
+alter table public.responses add column if not exists score numeric default null;
+alter table public.responses add column if not exists max_score numeric default null;
+
+notify pgrst, 'reload schema';

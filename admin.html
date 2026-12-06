@@ -167,6 +167,9 @@
             <div id="pendingList" class="text-xs text-amber-900 dark:text-amber-200 leading-relaxed"></div>
           </div>
 
+          <div id="specialModeSummaryContainer" class="hidden space-y-4"></div>
+
+          <div id="whoIsItSummaryContainer" class="space-y-5">
           <div class="card-surface border rounded-2xl shadow-sm p-4">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h4 class="font-bold text-sm">📈 กราฟคะแนนโหวตรวม (Top 10)</h4>
@@ -200,6 +203,7 @@
                 <tbody id="leaderboardBody" class="divide-y dark:divide-slate-700"></tbody>
               </table>
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -742,13 +746,54 @@
         </div>
 
         <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
-          <h4 class="font-bold text-sm">➕ เพิ่มคำถามข้อใหม่</h4>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 id="addQCardTitle" class="font-bold text-sm">➕ เพิ่มคำถามข้อใหม่</h4>
+            <span id="addQModeBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">โหมด: ใครเอ่ย</span>
+          </div>
+
+          <!-- ฟอร์มเพิ่มคำถามโหมด: ใครเอ่ย -->
+          <div id="addQForm_who_is_it" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <input id="newQTitle" type="text" placeholder="คำถาม เช่น 16. ใครเอ่ยเรียนเก่งที่สุด *" class="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
             <input id="newQBadge" type="text" placeholder="ชื่อรางวัลบนเกียรติบัตร" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
           </div>
+
+          <!-- ฟอร์มเพิ่มคำถามโหมด: แบบประเมินความพึงพอใจ -->
+          <div id="addQForm_satisfaction" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input id="newSatTitle" type="text" placeholder="หัวข้อประเมิน เช่น ด้านเนื้อหาและประโยชน์ที่ได้รับ *" class="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
+            <select id="newSatType" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800">
+              <option value="rating">⭐ ระดับคะแนน 1–5</option>
+              <option value="comment">💬 ช่องพิมพ์ข้อเสนอแนะ</option>
+            </select>
+          </div>
+
+          <!-- ฟอร์มเพิ่มคำถามโหมด: แบบทดสอบออนไลน์ (ก ข ค ง) -->
+          <div id="addQForm_quiz" class="hidden space-y-2.5 text-xs">
+            <input id="newQuizTitle" type="text" placeholder="พิมพ์โจทย์คำถามข้อสอบ *" class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input id="newQuizOptA" type="text" placeholder="ตัวเลือก ก *" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+              <input id="newQuizOptB" type="text" placeholder="ตัวเลือก ข *" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+              <input id="newQuizOptC" type="text" placeholder="ตัวเลือก ค" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+              <input id="newQuizOptD" type="text" placeholder="ตัวเลือก ง" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block font-semibold mb-1">เฉลยข้อที่ถูก</label>
+                <select id="newQuizCorrect" class="w-full rounded-lg border border-emerald-300 dark:border-emerald-700 px-3 py-2 bg-emerald-50/40 dark:bg-slate-800 font-bold">
+                  <option value="ก">เฉลย: ก</option>
+                  <option value="ข">เฉลย: ข</option>
+                  <option value="ค">เฉลย: ค</option>
+                  <option value="ง">เฉลย: ง</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold mb-1">คะแนนเต็มข้อนี้</label>
+                <input id="newQuizPoints" type="number" min="0.5" step="0.5" value="1" class="w-full rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800" />
+              </div>
+            </div>
+          </div>
+
           <button onclick="addQuestionItem()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-semibold">
-            + เพิ่มคำถาม
+            + เพิ่มข้อคำถาม
           </button>
         </div>
 
@@ -895,6 +940,15 @@
               <div class="text-xs text-slate-500">สามารถเปิดหรือปิดการแจ้งเตือนเฉพาะเครื่องของครูได้ตลอดเวลา</div>
             </div>
             <input id="set_notifyOnSubmit" type="checkbox" checked class="w-5 h-5 accent-indigo-600" />
+          </label>
+
+          <hr class="dark:border-slate-700" />
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <div class="font-semibold">แสดงคะแนนและเฉลยทันทีหลังส่ง (เฉพาะโหมดแบบทดสอบออนไลน์)</div>
+              <div class="text-xs text-slate-500">หากปิด นักเรียนจะเห็นเพียงข้อความยืนยันว่าส่งข้อสอบเรียบร้อยแล้ว</div>
+            </div>
+            <input id="set_showQuizResult" type="checkbox" checked class="w-5 h-5 accent-indigo-600" />
           </label>
 
           <button id="saveSettingsBtn" onclick="saveAdminSettings()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition">
@@ -1296,7 +1350,15 @@
 
       <div class="space-y-3 text-xs">
         <div>
-          <label class="block font-semibold mb-1">ชื่อรอบแบบสอบถาม / วิชา / ภาคเรียน *</label>
+          <label class="block font-semibold mb-1">ประเภทแบบฟอร์ม / กิจกรรม *</label>
+          <select id="newSessType" onchange="onNewSessionTypeChange(this.value)" class="w-full rounded-xl border border-indigo-300 dark:border-indigo-700 px-3 py-2.5 bg-indigo-50/50 dark:bg-slate-800 font-semibold outline-none">
+            <option value="who_is_it">👥 แบบสอบถาม "ใครเอ่ย" (เลือกชื่อเพื่อน)</option>
+            <option value="satisfaction">⭐ แบบประเมินความพึงพอใจ (ระดับ 1–5 + ข้อเสนอแนะ)</option>
+            <option value="quiz">📝 แบบทดสอบออนไลน์ (ปรนัย ก ข ค ง + ตรวจคะแนนอัตโนมัติ)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">ชื่อหัวข้อ / ชื่อวิชา / กิจกรรม *</label>
           <input id="newSessTitle" type="text" placeholder="เช่น แบบสอบถามใครเอ่ย ภาคเรียนที่ 2/2569" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2.5 bg-white dark:bg-slate-800 outline-none" />
         </div>
         <div>
