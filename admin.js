@@ -660,7 +660,7 @@ async function createNewSession() {
       .from('survey_sessions')
       .insert([{
         owner_id: user?.id || null,
-        owner_email: user?.email || '',
+        owner_email: (user?.email || '').trim().toLowerCase(),
         session_type,
         title,
         subtitle: subtitle || (session_type === 'satisfaction' ? 'กรุณาเลือกระดับความพึงพอใจตามความเป็นจริง' : session_type === 'quiz' ? 'เลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว' : 'เลือกชื่อเพื่อนตามความรู้สึกจริง')

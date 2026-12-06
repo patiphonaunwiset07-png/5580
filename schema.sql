@@ -675,3 +675,27 @@ notify pgrst, 'reload schema';
 alter table public.survey_sessions add column if not exists sat_lock_room boolean default false;
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- แก้ไขสิทธิ์การสร้างรอบใหม่ในตาราง survey_sessions (v96)
+-- ==============================================================================
+drop policy if exists "Teacher manage own sessions" on public.survey_sessions;
+create policy "Teacher manage own sessions" on public.survey_sessions
+  for all to authenticated
+  using (
+    public.is_super_admin()
+    or (public.is_active_staff() and (owner_id = auth.uid() or owner_id is null))
+  )
+  with check (
+    public.is_super_admin()
+    or (public.is_active_staff() and (owner_id = auth.uid() or owner_id is null))
+  );
+
+-- เผื่อกรณีเปิด RLS ไว้และบัญชีที่ล็อกอินยังไม่ได้อยู่ในตาราง user_roles
+drop policy if exists "Authenticated create session fallback" on public.survey_sessions;
+create policy "Authenticated create session fallback" on public.survey_sessions
+  for insert to authenticated
+  with check (auth.uid() is not null);
+
+notify pgrst, 'reload schema';

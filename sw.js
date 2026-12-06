@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v95-four-role-levels-final';
+const CACHE_NAME = 'who-is-it-v96-fix-create-session-rls';
 const ASSETS = [
   './',
   './index.html',
