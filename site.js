@@ -717,10 +717,15 @@ async function startSurvey() {
   const nickSuffix = (useNick && userNickname) ? ` (${userNickname})` : '';
   document.getElementById('respondentLabel').textContent =
     `${roomTag}${selectedStudent.no ? 'เลขที่ ' + selectedStudent.no + ' ' : ''}${getFullDisplayName(selectedStudent)}${nickSuffix}`;
-  document.getElementById('ruleHint').textContent = appData.config.allowTextAnswer
-    ? 'โหมดพิมพ์ข้อความ • กรอกคำตอบลงในแต่ละข้อให้ครบถ้วน'
-    : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
-      (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
+  const curSessionType = appData.config.sessionType || 'who_is_it';
+  document.getElementById('ruleHint').textContent = curSessionType === 'satisfaction'
+    ? 'แบบประเมินความพึงพอใจ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ'
+    : curSessionType === 'quiz'
+      ? 'แบบทดสอบออนไลน์ • เลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียวในแต่ละข้อ'
+      : appData.config.allowTextAnswer
+        ? 'โหมดพิมพ์ข้อความ • กรอกคำตอบลงในแต่ละข้อให้ครบถ้วน'
+        : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+          (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
 
   renderQuestions();
   document.getElementById('step1').classList.add('hidden');
@@ -769,7 +774,8 @@ function renderQuestions() {
   const hidePeerSearch = sType !== 'who_is_it' || isTextMode;
 
   // ซ่อนแถบค้นหาชื่อเพื่อนเมื่อไม่ใช่โหมดเลือกเพื่อน
-  const searchWrap = document.getElementById('searchNickInput')?.closest('.mb-4, .card-surface');
+  const searchInputEl = document.getElementById('searchNickInput');
+  const searchWrap = searchInputEl?.closest('.mb-4, .card-surface') || searchInputEl?.parentElement;
   if (searchWrap && searchWrap.id !== 'questionsList') {
     searchWrap.classList.toggle('hidden', hidePeerSearch);
   }

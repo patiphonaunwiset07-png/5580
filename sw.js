@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v62-satisfaction-quiz';
+const CACHE_NAME = 'who-is-it-v63-mode-render-fix';
 const ASSETS = [
   './',
   './index.html',
