@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v73-omr-full-3modes';
+const CACHE_NAME = 'who-is-it-v74-satisfaction-direct-open';
 const ASSETS = [
   './',
   './index.html',

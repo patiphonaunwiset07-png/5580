@@ -407,8 +407,12 @@ async function handleRealtimeUpdate(sourceTable) {
       document.getElementById('closedBox').classList.add('hidden');
       setupClassroomDropdown();
       renderStudentDropdown(prevSelectedId, prevNickInput);
-      applySatisfactionStep1UI();
-  document.getElementById('step1').classList.remove('hidden');
+      if ((appData.config.sessionType || 'who_is_it') === 'satisfaction') {
+        startSatisfactionDirect();
+      } else {
+        applySatisfactionStep1UI();
+        document.getElementById('step1').classList.remove('hidden');
+      }
       showToast('ครูได้เปิดรับคำตอบแบบสอบถามแล้ว!');
       const nowMs = Date.now();
       if (nowMs - lastStudentOpenNotifAt > 3000) {
@@ -435,14 +439,19 @@ async function handleRealtimeUpdate(sourceTable) {
     }
 
     // 3. อัปเดตหน้า Step 2 (ปุ่มชื่อเล่นเพื่อน + คำถาม + กติกา) แบบสดๆ
-    if (onStep2 && selectedStudent) {
-      buildPeerChoices();
-      document.getElementById('ruleHint').textContent = appData.config.allowTextAnswer
-      ? 'โหมดพิมพ์ข้อความ • กรอกคำตอบลงในแต่ละข้อให้ครบถ้วน'
-      : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
-        (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
+    const rtType = appData.config.sessionType || 'who_is_it';
+    if (onStep2 && (selectedStudent || rtType === 'satisfaction')) {
+      if (selectedStudent) buildPeerChoices();
+      document.getElementById('ruleHint').textContent = rtType === 'satisfaction'
+        ? 'แบบประเมินความพึงพอใจ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ'
+        : rtType === 'quiz'
+          ? 'แบบทดสอบออนไลน์ • เลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียวในแต่ละข้อ'
+          : appData.config.allowTextAnswer
+            ? 'โหมดพิมพ์ข้อความ • กรอกคำตอบลงในแต่ละข้อให้ครบถ้วน'
+            : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
+              (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
       renderQuestions();
-      saveDraft();
+      if (selectedStudent) saveDraft();
     }
 
     // 4. ถ้าเปิดหน้าต่าง "ผลของฉัน" ค้างไว้อยู่ ให้รีเฟรชกราฟสดๆ ด้วย
@@ -512,7 +521,12 @@ function initApp() {
   renderStudentDropdown();
   applyPreselectedStudentFromQr();
   restoreDraft();
-  document.getElementById('step1').classList.remove('hidden');
+  if ((appData.config.sessionType || 'who_is_it') === 'satisfaction') {
+    startSatisfactionDirect();
+  } else {
+    applySatisfactionStep1UI();
+    document.getElementById('step1').classList.remove('hidden');
+  }
 }
 
 function applyPreselectedStudentFromQr() {
@@ -748,6 +762,11 @@ async function startSurvey() {
         : (`เลือกได้สูงสุด ${appData.config.maxSelect} คนต่อข้อ` +
           (appData.config.allowSelfVote ? '' : ' • ไม่สามารถเลือกตัวเองได้'));
 
+  document.getElementById('backToStep1Btn')?.classList.remove('hidden');
+  const submitBtnEl = document.getElementById('submitBtn');
+  if (submitBtnEl) {
+    submitBtnEl.textContent = curSessionType === 'quiz' ? 'ส่งคำตอบแบบทดสอบ ✓' : 'ส่งแบบสอบถาม ✓';
+  }
   renderQuestions();
   document.getElementById('step1').classList.add('hidden');
   document.getElementById('step2').classList.remove('hidden');
@@ -1841,8 +1860,11 @@ function applySatisfactionStep1UI() {
 function startSatisfactionDirect() {
   selectedStudent = null;
   userNickname = '';
-  document.getElementById('respondentLabel').textContent = 'ผู้ประเมิน (ไม่ระบุชื่อ)';
-  document.getElementById('ruleHint').textContent = 'แบบประเมินความพึงพอใจ • เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ';
+  document.getElementById('respondentLabel').textContent = '⭐ แบบประเมินความพึงพอใจ (ไม่ระบุชื่อ)';
+  document.getElementById('ruleHint').textContent = 'เลือกระดับคะแนน 1–5 ในแต่ละหัวข้อและกรอกข้อเสนอแนะ';
+  document.getElementById('backToStep1Btn')?.classList.add('hidden');
+  const submitBtnEl = document.getElementById('submitBtn');
+  if (submitBtnEl) submitBtnEl.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
   renderQuestions();
   updateProgress();
   document.getElementById('step1').classList.add('hidden');
