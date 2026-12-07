@@ -1229,6 +1229,7 @@
             <table class="w-full text-left text-xs whitespace-nowrap">
               <thead class="bg-slate-100 dark:bg-slate-800">
                 <tr>
+                  <th class="px-3 py-2 text-center">รูป</th>
                   <th class="px-3 py-2">ชั้น/ทับ</th>
                   <th class="px-3 py-2">เลขที่</th>
                   <th class="px-3 py-2">รหัสนักเรียน</th>
@@ -1593,5 +1594,25 @@
   <script src="config.js"></script>
   <script src="admin.js"></script>
   <script src="omr.js"></script>
+
+  <!-- Modal: ดูรูปโปรไฟล์ขนาดใหญ่ (Lightbox) -->
+  <div id="avatarPreviewModal" class="hidden fixed inset-0 bg-black/75 z-[70] flex items-center justify-center p-4" onclick="if(event.target===this) closeAvatarPreviewModal()">
+    <div class="card-surface rounded-2xl max-w-md w-full p-4 shadow-2xl border space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div id="avatarPreviewName" class="font-bold text-sm truncate">รูปโปรไฟล์นักเรียน</div>
+        <button type="button" onclick="closeAvatarPreviewModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xl leading-none px-1">&times;</button>
+      </div>
+      <div class="w-full aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
+        <img id="avatarPreviewImg" src="" alt="รูปโปรไฟล์" class="w-full h-full object-contain" />
+      </div>
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <button id="avatarPreviewChangeBtn" type="button" onclick="triggerAvatarChangeFromPreview()" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">📷 เปลี่ยนรูป</button>
+        <button id="avatarPreviewDeleteBtn" type="button" onclick="triggerAvatarDeleteFromPreview()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">🗑️ ลบรูป</button>
+        <button type="button" onclick="closeAvatarPreviewModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-semibold">ปิด</button>
+      </div>
+    </div>
+  </div>
+  <input id="adminMasterAvatarFileInput" type="file" accept="image/*" class="hidden" onchange="handleAdminMasterAvatarFile(this)" />
+
 </body>
 </html>

@@ -2157,8 +2157,8 @@ function renderStudentsManageTable(students) {
         </td>
         <td class="px-2.5 py-2">
           <div class="flex items-center justify-center gap-1">
-            <button type="button" onclick="triggerAdminStudentAvatarUpload(${s.id})" title="คลิกเพื่ออัปโหลด/เปลี่ยนรูปโปรไฟล์"
-              class="relative w-9 h-9 rounded-full border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 overflow-hidden flex items-center justify-center hover:ring-2 hover:ring-indigo-500 transition shrink-0">
+            <button type="button" onclick="${s.avatar_url ? `openAvatarPreviewModal('${escapeJs(s.avatar_url)}', '${escapeJs(formatFullName(s))}', ${s.id}, 'student')` : `triggerAdminStudentAvatarUpload(${s.id})`}" title="${s.avatar_url ? 'คลิกเพื่อดูรูปขนาดใหญ่ / เปลี่ยนรูป' : 'คลิกเพื่ออัปโหลดรูปโปรไฟล์'}"
+              class="relative w-9 h-9 rounded-full border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 overflow-hidden flex items-center justify-center hover:ring-2 hover:ring-indigo-500 transition shrink-0 cursor-pointer">
               ${s.avatar_url
                 ? `<img src="${escapeHtml(s.avatar_url)}" alt="${escapeHtml(s.full_name || '')}" class="w-full h-full object-cover" />`
                 : `<span class="text-xs font-bold text-slate-500 dark:text-slate-400">${escapeHtml((s.nickname || s.full_name || '?').trim().charAt(0))}</span>`}
@@ -4508,12 +4508,20 @@ function renderMasterRosterTable() {
   if (countEl) countEl.textContent = filtered.length;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">ยังไม่มีรายชื่อในคลังกลาง</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="px-4 py-6 text-center text-slate-400">ยังไม่มีรายชื่อในคลังกลาง</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered.map(s => `
     <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+      <td class="px-3 py-2 text-center">
+        <button type="button" onclick="${s.avatar_url ? `openAvatarPreviewModal('${escapeJs(s.avatar_url)}', '${escapeJs(formatFullName(s))}', ${s.id}, 'master')` : `triggerAdminMasterAvatarUpload(${s.id})`}" title="${s.avatar_url ? 'คลิกเพื่อดูรูปขนาดใหญ่ / เปลี่ยนรูป' : 'คลิกเพื่ออัปโหลดรูปโปรไฟล์'}"
+          class="relative w-8 h-8 rounded-full border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 overflow-hidden inline-flex items-center justify-center hover:ring-2 hover:ring-emerald-500 transition shrink-0 cursor-pointer">
+          ${s.avatar_url
+            ? `<img src="${escapeHtml(s.avatar_url)}" alt="${escapeHtml(s.full_name || '')}" class="w-full h-full object-cover" />`
+            : `<span class="text-[11px] font-bold text-slate-500 dark:text-slate-400">${escapeHtml((s.nickname || s.full_name || '?').trim().charAt(0))}</span>`}
+        </button>
+      </td>
       <td class="px-3 py-2">
         <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateMasterStudentField(${s.id}, 'classroom', this.value)"
           class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
@@ -5445,5 +5453,116 @@ async function sendSummaryToWebhook() {
     showToast('ส่งสรุปผลเข้าแชทเรียบร้อยแล้ว!');
   } catch (err) {
     showToast('ส่งสรุปผลไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+
+// ==============================================================================
+// ระบบดูรูปโปรไฟล์ขนาดใหญ่ (Lightbox) & อัปโหลดรูปในคลังรายชื่อกลาง (v106)
+// ==============================================================================
+let avatarPreviewState = { id: null, mode: 'student' };
+let pendingMasterAvatarId = null;
+
+function openAvatarPreviewModal(url, fullName, recordId, mode = 'student') {
+  const modal = document.getElementById('avatarPreviewModal');
+  const img = document.getElementById('avatarPreviewImg');
+  const nameEl = document.getElementById('avatarPreviewName');
+  const changeBtn = document.getElementById('avatarPreviewChangeBtn');
+  const delBtn = document.getElementById('avatarPreviewDeleteBtn');
+  if (!modal || !img) return;
+
+  avatarPreviewState = { id: recordId, mode };
+  img.src = url || '';
+  if (nameEl) nameEl.textContent = fullName || 'รูปโปรไฟล์นักเรียน';
+
+  const canEdit = mode === 'master' ? canManageMasterRoster() : canEditContent();
+  if (changeBtn) changeBtn.classList.toggle('hidden', !canEdit);
+  if (delBtn) delBtn.classList.toggle('hidden', !canEdit);
+
+  modal.classList.remove('hidden');
+}
+
+function closeAvatarPreviewModal() {
+  document.getElementById('avatarPreviewModal')?.classList.add('hidden');
+}
+
+function triggerAvatarChangeFromPreview() {
+  const { id, mode } = avatarPreviewState;
+  closeAvatarPreviewModal();
+  if (!id) return;
+  if (mode === 'master') triggerAdminMasterAvatarUpload(id);
+  else triggerAdminStudentAvatarUpload(id);
+}
+
+async function triggerAvatarDeleteFromPreview() {
+  const { id, mode } = avatarPreviewState;
+  closeAvatarPreviewModal();
+  if (!id) return;
+  if (mode === 'master') await removeAdminMasterAvatar(id);
+  else await removeAdminStudentAvatar(id);
+}
+
+function triggerAdminMasterAvatarUpload(masterId) {
+  if (!canManageMasterRoster()) return showToast('ไม่มีสิทธิ์แก้ไขรูปในคลังกลาง', true);
+  pendingMasterAvatarId = masterId;
+  const input = document.getElementById('adminMasterAvatarFileInput');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+async function handleAdminMasterAvatarFile(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (!file || !pendingMasterAvatarId) return;
+  const targetId = pendingMasterAvatarId;
+  pendingMasterAvatarId = null;
+
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxSide = 320;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+    const { error } = await db.from('school_students').update({ avatar_url: dataUrl, updated_at: new Date().toISOString() }).eq('id', targetId);
+    if (error) throw error;
+    const item = masterRosterCache.find(m => m.id === targetId);
+    if (item) item.avatar_url = dataUrl;
+    renderMasterRosterTable();
+    showToast('อัปเดตรูปโปรไฟล์ในคลังกลางเรียบร้อยแล้ว');
+  } catch (err) {
+    showToast('อัปโหลดรูปไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+async function removeAdminMasterAvatar(masterId) {
+  if (!canManageMasterRoster()) return;
+  if (!confirm('ยืนยันลบรูปโปรไฟล์นี้ออกจากคลังกลาง?')) return;
+  try {
+    const { error } = await db.from('school_students').update({ avatar_url: '', updated_at: new Date().toISOString() }).eq('id', masterId);
+    if (error) throw error;
+    const item = masterRosterCache.find(m => m.id === masterId);
+    if (item) item.avatar_url = '';
+    renderMasterRosterTable();
+    showToast('ลบรูปโปรไฟล์ออกจากคลังกลางแล้ว');
+  } catch (err) {
+    showToast('ลบรูปไม่สำเร็จ: ' + err.message, true);
   }
 }

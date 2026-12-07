@@ -925,3 +925,65 @@ where trim(coalesce(st.student_code, '')) = ''
       and trim(coalesce(st.full_name, '')) = trim(coalesce(m.full_name, ''))
     )
   );
+
+
+-- ==============================================================================
+-- ซิงก์รูปโปรไฟล์ (avatar_url) ระหว่างรอบของครูกับคลังรายชื่อกลางอัตโนมัติ (v106)
+-- ==============================================================================
+create or replace function public.sync_student_avatar_to_master()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_avatar text := trim(coalesce(new.avatar_url, ''));
+begin
+  if v_avatar <> '' then
+    update public.school_students
+    set avatar_url = v_avatar,
+        updated_at = now()
+    where (new.master_student_id is not null and id = new.master_student_id)
+       or (trim(coalesce(classroom, '')) = trim(coalesce(new.classroom, ''))
+           and trim(coalesce(full_name, '')) = trim(coalesce(new.full_name, '')));
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_student_avatar_to_master on public.students;
+create trigger trg_sync_student_avatar_to_master
+  after insert or update of avatar_url on public.students
+  for each row
+  execute function public.sync_student_avatar_to_master();
+
+-- ดึงรูปที่มีอยู่แล้วในรอบของครูเข้าคลังกลางทันที
+update public.school_students m
+set avatar_url = src.avatar_url,
+    updated_at = now()
+from (
+  select distinct on (trim(classroom), trim(full_name))
+    trim(classroom) as classroom,
+    trim(full_name) as full_name,
+    trim(avatar_url) as avatar_url
+  from public.students
+  where trim(coalesce(avatar_url, '')) <> ''
+  order by trim(classroom), trim(full_name), id desc
+) src
+where trim(coalesce(m.classroom, '')) = src.classroom
+  and trim(coalesce(m.full_name, '')) = src.full_name
+  and trim(coalesce(m.avatar_url, '')) = '';
+
+-- เติมรูปจากคลังกลางกลับไปให้รอบของครูที่ยังไม่มีรูป
+update public.students st
+set avatar_url = trim(m.avatar_url)
+from public.school_students m
+where trim(coalesce(st.avatar_url, '')) = ''
+  and trim(coalesce(m.avatar_url, '')) <> ''
+  and (
+    st.master_student_id = m.id
+    or (
+      trim(coalesce(st.classroom, '')) = trim(coalesce(m.classroom, ''))
+      and trim(coalesce(st.full_name, '')) = trim(coalesce(m.full_name, ''))
+    )
+  );
