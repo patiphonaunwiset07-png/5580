@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v106-sync-avatar-preview';
+const CACHE_NAME = 'who-is-it-v107-ui-table-and-badge-fix';
 const ASSETS = [
   './',
   './index.html',

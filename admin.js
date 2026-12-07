@@ -90,25 +90,25 @@ const ROLE_META = {
     label: '👑 ผู้ดูแลระบบสูงสุด',
     badgeText: '👑 ผู้ดูแลระบบสูงสุด (ทำได้ทุกอย่าง)',
     badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0',
-    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300'
+    pillCls: 'inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300'
   },
   staff_admin: {
     label: '🛠️ ผู้ดูแลระบบประจำ',
     badgeText: '🛠️ ผู้ดูแลระบบประจำ (จัดการรอบ & คลังรายชื่อ)',
     badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-500/20 text-purple-200 border border-purple-400/40 shrink-0',
-    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-300'
+    pillCls: 'inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-300'
   },
   teacher: {
     label: '👩‍🏫 ครู',
     badgeText: '👩‍🏫 ครู (จัดการคำถาม & นักเรียน)',
     badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40 shrink-0',
-    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300'
+    pillCls: 'inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300'
   },
   viewer: {
     label: '👀 ผู้ช่วยดูผล',
     badgeText: '👀 ผู้ช่วยดูผล (ดูผล & ส่งออกรายงาน)',
     badgeCls: 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-500/20 text-slate-200 border border-slate-400/40 shrink-0',
-    pillCls: 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300'
+    pillCls: 'inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300'
   }
 };
 
@@ -2168,25 +2168,25 @@ function renderStudentsManageTable(students) {
               : ''}
           </div>
         </td>
-        <td class="px-3 py-2">
+        <td class="px-1.5 py-2">
           <input type="text" value="${escapeHtml(s.classroom || '')}" onchange="updateStudentField(${s.id}, 'classroom', this.value)"
-            placeholder="ชั้น/ทับ" class="w-20 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            placeholder="ชั้น/ทับ" class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
         </td>
-        <td class="px-3 py-2">
+        <td class="px-1.5 py-2 text-center">
           <input type="text" value="${escapeHtml(s.no || '')}" onchange="updateStudentField(${s.id}, 'no', this.value)"
-            placeholder="เลขที่" class="w-14 text-center rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            placeholder="เลขที่" class="w-11 text-center rounded border border-slate-300 dark:border-slate-600 px-1 py-1 text-xs bg-white dark:bg-slate-800" />
         </td>
-        <td class="px-3 py-2">
+        <td class="px-1.5 py-2">
           <input type="text" value="${escapeHtml(s.student_code || '')}" onchange="updateStudentField(${s.id}, 'student_code', this.value)"
-            placeholder="รหัสนักเรียน" class="w-24 font-mono rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            placeholder="รหัสนักเรียน" class="w-20 font-mono rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
         </td>
-        <td class="px-3 py-2">
+        <td class="px-1.5 py-2">
           <input type="text" value="${escapeHtml(s.prefix || '')}" onchange="updateStudentField(${s.id}, 'prefix', this.value)"
-            placeholder="คำนำหน้า" class="w-16 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
+            placeholder="คำนำหน้า" class="w-14 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs bg-white dark:bg-slate-800" />
         </td>
-        <td class="px-3 py-2">
+        <td class="px-1.5 py-2">
           <input type="text" value="${escapeHtml(s.full_name || '')}" onchange="updateStudentField(${s.id}, 'full_name', this.value)"
-            placeholder="ชื่อ-นามสกุล" class="w-44 rounded border border-slate-300 dark:border-slate-600 px-2 py-1 text-xs font-medium bg-white dark:bg-slate-800" />
+            placeholder="ชื่อ-นามสกุล" class="w-36 rounded border border-slate-300 dark:border-slate-600 px-1.5 py-1 text-xs font-medium bg-white dark:bg-slate-800" />
         </td>
         <td class="px-3 py-2">
           <input type="text" value="${escapeHtml(s.nickname || '')}" onchange="updateStudentField(${s.id}, 'nickname', this.value)"
@@ -5377,7 +5377,7 @@ function renderAuditLogs() {
       <tr>
         <td class="px-3 py-2 text-slate-500 whitespace-nowrap">${escapeHtml(dt)}</td>
         <td class="px-3 py-2 font-medium">${escapeHtml(r.actor_email || '-')}</td>
-        <td class="px-3 py-2"><span class="${rMeta.pillCls}">${rMeta.label}</span></td>
+        <td class="px-3 py-2 whitespace-nowrap"><span class="${rMeta.pillCls}">${rMeta.label}</span></td>
         <td class="px-3 py-2 font-semibold whitespace-nowrap">${escapeHtml(actTxt)}</td>
         <td class="px-3 py-2 text-slate-600 dark:text-slate-300">${escapeHtml(r.detail || '-')}</td>
       </tr>
