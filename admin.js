@@ -722,11 +722,14 @@ async function createNewSession() {
     if (copySt && dashboardCache?.allStudents?.length > 0) {
       const stRows = dashboardCache.allStudents.map(s => ({
         session_id: newId,
+        master_student_id: s.master_student_id || null,
         classroom: s.classroom || 'ทั่วไป',
         no: s.no || '',
+        student_code: s.student_code || '',
         prefix: s.prefix || '',
         full_name: s.full_name,
         nickname: s.nickname || '',
+        avatar_url: s.avatar_url || '',
         pin: s.pin || String(Math.floor(1000 + Math.random() * 9000))
       }));
       await db.from('students').insert(stRows);
@@ -4167,6 +4170,40 @@ async function pullFromMasterRosterToSession() {
         .from('students')
         .upsert(chunk, { onConflict: 'session_id,classroom,full_name', ignoreDuplicates: mode === 'append' });
       if (upErr) throw upErr;
+    }
+
+    // กรณีเลือกโหมด 'append' (เพิ่มเฉพาะคนที่ยังไม่มี) ให้ช่วยเติมรหัสนักเรียน/ชื่อเล่นที่ยังว่างอยู่ของคนเดิมในรอบนี้จากคลังกลางด้วย
+    if (mode === 'append' && Array.isArray(dashboardCache?.allStudents) && dashboardCache.allStudents.length > 0) {
+      const existingMap = new Map();
+      dashboardCache.allStudents.forEach(st => {
+        const key = `${String(st.classroom || '').trim()}::${String(st.full_name || '').trim()}`;
+        existingMap.set(key, st);
+      });
+      const backfillTasks = [];
+      payload.forEach(p => {
+        const key = `${p.classroom}::${p.full_name}`;
+        const cur = existingMap.get(key);
+        if (!cur) return;
+        const patch = {};
+        if (!String(cur.student_code || '').trim() && String(p.student_code || '').trim()) {
+          patch.student_code = p.student_code;
+        }
+        if (!cur.master_student_id && p.master_student_id) {
+          patch.master_student_id = p.master_student_id;
+        }
+        if (!String(cur.nickname || '').trim() && String(p.nickname || '').trim()) {
+          patch.nickname = p.nickname;
+        }
+        if (!String(cur.avatar_url || '').trim() && String(p.avatar_url || '').trim()) {
+          patch.avatar_url = p.avatar_url;
+        }
+        if (Object.keys(patch).length > 0) {
+          backfillTasks.push(db.from('students').update(patch).eq('id', cur.id));
+        }
+      });
+      for (let i = 0; i < backfillTasks.length; i += 25) {
+        await Promise.all(backfillTasks.slice(i, i + 25));
+      }
     }
 
     showToast(`ดึงรายชื่อจากคลังกลางเข้ารอบนี้เรียบร้อย (${payload.length} คน)`);

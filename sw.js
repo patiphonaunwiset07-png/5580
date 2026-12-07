@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v104-sat-remaining-quota';
+const CACHE_NAME = 'who-is-it-v105-sync-student-code';
 const ASSETS = [
   './',
   './index.html',

@@ -854,3 +854,74 @@ create policy "Managers read audit logs" on public.audit_logs
   using (public.is_master_roster_manager() or public.is_super_admin());
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- ซิงก์ชื่อเล่นเข้าคลังรายชื่อกลางอัตโนมัติ & เติมรหัสนักเรียนจากคลังกลาง (v105)
+-- ==============================================================================
+create or replace function public.sync_student_nickname_to_master()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_nick text := trim(coalesce(new.nickname, ''));
+begin
+  if v_nick <> '' then
+    update public.school_students
+    set nickname = v_nick,
+        updated_at = now()
+    where (new.master_student_id is not null and id = new.master_student_id)
+       or (trim(coalesce(classroom, '')) = trim(coalesce(new.classroom, ''))
+           and trim(coalesce(full_name, '')) = trim(coalesce(new.full_name, '')));
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_student_nickname_to_master on public.students;
+create trigger trg_sync_student_nickname_to_master
+  after insert or update of nickname on public.students
+  for each row
+  execute function public.sync_student_nickname_to_master();
+
+create or replace function public.sync_response_nickname_to_master()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_nick text := trim(coalesce(new.nickname, ''));
+begin
+  if v_nick <> '' then
+    update public.school_students
+    set nickname = v_nick,
+        updated_at = now()
+    where trim(coalesce(classroom, '')) = trim(coalesce(new.classroom, ''))
+      and trim(coalesce(full_name, '')) = trim(coalesce(new.full_name, ''));
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_sync_response_nickname_to_master on public.responses;
+create trigger trg_sync_response_nickname_to_master
+  after insert on public.responses
+  for each row
+  execute function public.sync_response_nickname_to_master();
+
+update public.students st
+set student_code = trim(m.student_code),
+    master_student_id = coalesce(st.master_student_id, m.id)
+from public.school_students m
+where trim(coalesce(st.student_code, '')) = ''
+  and trim(coalesce(m.student_code, '')) <> ''
+  and (
+    st.master_student_id = m.id
+    or (
+      trim(coalesce(st.classroom, '')) = trim(coalesce(m.classroom, ''))
+      and trim(coalesce(st.full_name, '')) = trim(coalesce(m.full_name, ''))
+    )
+  );
