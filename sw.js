@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v103-single-sat-room-dropdown';
+const CACHE_NAME = 'who-is-it-v104-sat-remaining-quota';
 const ASSETS = [
   './',
   './index.html',

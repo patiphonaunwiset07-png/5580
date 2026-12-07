@@ -233,7 +233,7 @@ async function fetchAllSurveyData(isInitial = false) {
   const [stRes, qRes, respRes, sessRes] = await Promise.all([
     db.from('students').select('id, session_id, classroom, no, prefix, full_name, nickname, avatar_url').eq('session_id', activeSessionId).order('id', { ascending: true }),
     db.from('questions').select('*').eq('session_id', activeSessionId).eq('is_active', true).order('sort_order', { ascending: true }),
-    db.from('responses').select('full_name, classroom').eq('session_id', activeSessionId),
+    db.from('responses').select('full_name, classroom, used_token').eq('session_id', activeSessionId).then(r => r.error ? db.from('responses').select('full_name, classroom').eq('session_id', activeSessionId) : r),
     db.from('survey_sessions').select('*').eq('id', activeSessionId).maybeSingle()
   ]);
 
@@ -338,10 +338,22 @@ async function fetchAllSurveyData(isInitial = false) {
     roomStudentCounts[r] = (roomStudentCounts[r] || 0) + 1;
   });
   const roomResponseCounts = {};
+  const usedCouponSet = new Set();
   (respRes.data || []).forEach(r => {
     const rm = (r.classroom || 'ทั่วไป').trim();
     roomResponseCounts[rm] = (roomResponseCounts[rm] || 0) + 1;
+    const rawTok = String(r.used_token || '').trim();
+    if (rawTok) {
+      rawTok.split('|').forEach(part => {
+        const seg = part.trim();
+        if (seg.toLowerCase().startsWith('coupon:')) {
+          const code = seg.slice(7).trim().toUpperCase();
+          if (code) usedCouponSet.add(code);
+        }
+      });
+    }
   });
+  const totalResponseCount = (respRes.data || []).length;
 
   appData = {
     allStudents,
@@ -349,6 +361,8 @@ async function fetchAllSurveyData(isInitial = false) {
     classrooms,
     roomStudentCounts,
     roomResponseCounts,
+    totalResponseCount,
+    usedCouponList: Array.from(usedCouponSet),
     questions,
     peerChoices: appData.peerChoices || [],
     submittedNames,
@@ -2132,6 +2146,20 @@ function getSatisfactionRoomQuota(room) {
   return { limit, used, isFull };
 }
 
+function getSatCouponQuotaInfo() {
+  const needCoup = Boolean(appData.config.satRequireCoupon);
+  const validCoupons = Array.isArray(appData.config.satCoupons)
+    ? Array.from(new Set(appData.config.satCoupons.map(c => String(c).trim().toUpperCase()).filter(Boolean)))
+    : [];
+  if (!needCoup || validCoupons.length === 0) {
+    return { active: false, total: 0, used: 0, remaining: 0 };
+  }
+  const usedSet = new Set(Array.isArray(appData.usedCouponList) ? appData.usedCouponList : []);
+  const used = validCoupons.filter(c => usedSet.has(c)).length;
+  const remaining = Math.max(0, validCoupons.length - used);
+  return { active: true, total: validCoupons.length, used, remaining };
+}
+
 function onSatClassroomChange() {
   const rm = getSatisfactionSelectedRoom();
   const labelEl = document.getElementById('respondentLabel');
@@ -2148,39 +2176,71 @@ function onSatClassroomChange() {
   const isSat = (appData.config.sessionType || 'who_is_it') === 'satisfaction';
   if (!isSat || !statusEl) return;
 
-  if (!rm) {
-    statusEl.classList.add('hidden');
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
-      submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-    }
-    return;
-  }
+  const isDeviceLocked = Boolean(appData.config.satLockDevice) && hasSatLocalDeviceLock();
+  const deviceLine = appData.config.satLockDevice
+    ? (isDeviceLocked
+      ? '📱 สิทธิ์ของอุปกรณ์นี้: เหลือ 0 / 1 สิทธิ์ (ใช้สิทธิ์ไปแล้ว)'
+      : '📱 สิทธิ์ของอุปกรณ์นี้: เหลือ 1 / 1 สิทธิ์')
+    : '📱 สิทธิ์ของอุปกรณ์นี้: ไม่จำกัดครั้ง';
 
-  const { limit, used, isFull } = getSatisfactionRoomQuota(rm);
-  if (limit > 0) {
-    statusEl.classList.remove('hidden');
-    if (isFull) {
-      statusEl.className = 'text-xs px-3 py-2 rounded-xl border font-semibold bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300';
-      statusEl.textContent = `🚫 ห้อง ${rm} ส่งแบบประเมินครบจำนวนแล้ว (${used}/${limit} คน) ไม่สามารถส่งเพิ่มได้`;
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = `ห้อง ${rm} ส่งครบจำนวนแล้ว (${used}/${limit} คน)`;
-        submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
-      }
+  const coupInfo = getSatCouponQuotaInfo();
+  const couponLine = coupInfo.active
+    ? `🎟️ สิทธิ์รหัสคูปองรอบนี้: เหลือ ${coupInfo.remaining} / ${coupInfo.total} สิทธิ์ (ใช้แล้ว ${coupInfo.used})`
+    : '';
+
+  let roomLine = '';
+  let isRoomFull = false;
+  let limit = 0;
+  let used = 0;
+
+  if (rm) {
+    const q = getSatisfactionRoomQuota(rm);
+    limit = q.limit;
+    used = q.used;
+    isRoomFull = q.isFull;
+    if (limit > 0) {
+      const rem = Math.max(0, limit - used);
+      roomLine = isRoomFull
+        ? `🚫 ห้อง ${rm} ส่งครบแล้ว (${used}/${limit} คน • เหลือ 0 สิทธิ์)`
+        : `📊 ห้อง ${rm} ส่งแล้ว ${used}/${limit} คน (เหลืออีก ${rem} สิทธิ์)`;
     } else {
-      statusEl.className = 'text-xs px-3 py-2 rounded-xl border font-medium bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300';
-      statusEl.textContent = `📊 ห้อง ${rm} ส่งแล้ว ${used} / ${limit} คน (เหลืออีก ${limit - used} สิทธิ์)`;
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
-        submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-      }
+      roomLine = `📊 ห้อง ${rm} ส่งแล้ว ${used} คน (ไม่จำกัดจำนวนคนในห้อง)`;
     }
   } else {
-    statusEl.classList.add('hidden');
-    if (submitBtn) {
+    const totalAllStudents = Object.values(appData.roomStudentCounts || {}).reduce((a, b) => a + Number(b || 0), 0);
+    const totalAllResp = Number(appData.totalResponseCount || 0);
+    if (totalAllStudents > 0) {
+      const remAll = Math.max(0, totalAllStudents - totalAllResp);
+      roomLine = `📊 ภาพรวมรอบนี้ส่งแล้ว ${totalAllResp}/${totalAllStudents} คน (เหลืออีก ${remAll} สิทธิ์)`;
+    }
+  }
+
+  const lines = [roomLine, couponLine, deviceLine].filter(Boolean);
+  const isBlockedByCoupon = coupInfo.active && coupInfo.remaining <= 0;
+  const isAnyBlocked = isDeviceLocked || isRoomFull || isBlockedByCoupon;
+
+  statusEl.classList.remove('hidden');
+  if (isAnyBlocked) {
+    statusEl.className = 'text-xs px-3 py-2.5 rounded-xl border font-semibold bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 space-y-1';
+  } else {
+    statusEl.className = 'text-xs px-3 py-2.5 rounded-xl border font-medium bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 space-y-1';
+  }
+  statusEl.innerHTML = lines.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+
+  if (submitBtn) {
+    if (isDeviceLocked) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'อุปกรณ์นี้ใช้สิทธิ์ไปแล้ว (เหลือ 0 สิทธิ์)';
+      submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    } else if (isRoomFull) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = `ห้อง ${rm} ส่งครบจำนวนแล้ว (${used}/${limit} คน)`;
+      submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    } else if (isBlockedByCoupon) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'สิทธิ์รหัสคูปองรอบนี้ถูกใช้ครบแล้ว (เหลือ 0 สิทธิ์)';
+      submitBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    } else {
       submitBtn.disabled = false;
       submitBtn.textContent = 'ส่งแบบประเมินความพึงพอใจ ✓';
       submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
@@ -2452,7 +2512,7 @@ function syncSatAntiSpamUI() {
   if (lockAlert) {
     lockAlert.classList.toggle('hidden', !isLocked);
     if (isLocked) {
-      lockAlert.textContent = '🔒 อุปกรณ์นี้ได้ส่งแบบประเมินรอบนี้ไปแล้ว (ระบบเปิดการล็อกเครื่องเพื่อป้องกันการส่งซ้ำ)';
+      lockAlert.textContent = '🔒 อุปกรณ์นี้ใช้สิทธิ์ส่งแบบประเมินรอบนี้ไปแล้ว (เหลือ 0 / 1 สิทธิ์ • ระบบเปิดการล็อกเครื่องเพื่อป้องกันการส่งซ้ำ)';
     }
   }
   if (isLocked && submitBtn) {
