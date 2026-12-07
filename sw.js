@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v102-pro-exam-audit-webhook';
+const CACHE_NAME = 'who-is-it-v103-single-sat-room-dropdown';
 const ASSETS = [
   './',
   './index.html',

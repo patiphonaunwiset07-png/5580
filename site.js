@@ -2252,8 +2252,27 @@ function setupSatisfactionRoomUI() {
       lockNote.classList.remove('hidden');
     }
   } else {
-    sel.classList.add('hidden');
-    picker.classList.remove('hidden');
+    const prevVal = sel.value;
+    sel.classList.remove('hidden');
+    picker.classList.add('hidden');
+    sel.disabled = false;
+    const defaultGrades = ['ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6'];
+    const optGroupsHtml = defaultGrades.map(g => {
+      const opts = Array.from({ length: 6 }, (_, i) => {
+        const val = `${g}/${i + 1}`;
+        return `<option value="${val}">${val}</option>`;
+      }).join('');
+      return `<optgroup label="${g}">${opts}</optgroup>`;
+    }).join('');
+    const vocHtml = `<optgroup label="ปวช. / อื่นๆ">
+      <option value="ปวช.1">ปวช.1</option>
+      <option value="ปวช.2">ปวช.2</option>
+      <option value="ปวช.3">ปวช.3</option>
+      <option value="ครู/บุคลากร">ครู/บุคลากร</option>
+      <option value="บุคคลทั่วไป">บุคคลทั่วไป</option>
+    </optgroup>`;
+    sel.innerHTML = '<option value="">-- กรุณาเลือกชั้นเรียน / ห้อง --</option>' + optGroupsHtml + vocHtml;
+    if (prevVal) sel.value = prevVal;
     lockNote?.classList.add('hidden');
   }
   onSatClassroomChange();
