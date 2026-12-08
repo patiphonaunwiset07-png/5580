@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v110-assign-helper-to-teacher';
+const CACHE_NAME = 'who-is-it-v113-pro-full-upgrade';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './admin.html',
   './admin.js',
   './omr.js',
+  './admin-pro-v113.js',
   './reset-password.html',
   './reset-password.js',
   './config.js',

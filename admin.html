@@ -47,6 +47,7 @@
         <p id="adminEmailLabel" class="text-xs text-slate-400 truncate">แบบสอบถามใครเอ่ย</p>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
+        <button id="adminProfileBtn" onclick="openAdminProfileModal()" class="hidden text-xs bg-indigo-500/80 hover:bg-indigo-500 text-white px-2.5 py-1.5 rounded-lg font-medium transition" title="เปลี่ยนชื่อแอดมินและเปลี่ยนรหัสผ่าน 6 หลัก">👤 โปรไฟล์ / เปลี่ยนชื่อ</button>
         <button onclick="toggleTheme()" class="text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg transition" title="สลับโหมดมืด/สว่าง">🌓</button>
         <a id="goSurveyFrontLink" href="index.html" class="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition" onclick="this.href=getSurveyFrontUrl('ALL')">หน้าแบบสอบถาม</a>
         <button id="logoutBtn" onclick="logoutAdmin()" class="hidden text-xs bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg transition">ออก</button>
@@ -88,7 +89,12 @@
         <div class="px-4 py-2.5 bg-indigo-50/80 dark:bg-indigo-950/40 border-b border-indigo-100 dark:border-indigo-900/60 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2 text-xs min-w-0">
             <span class="font-bold text-indigo-700 dark:text-indigo-300 shrink-0">🗂️ รอบแบบสอบถามของฉัน:</span>
-            <select id="adminSessionSelect" onchange="switchAdminSession(this.value)" class="rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1.5 bg-white dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100 outline-none max-w-[260px]">
+            <select id="adminYearFilterSelect" onchange="onAcademicYearFilterChange(this.value)" title="กรองตามปีการศึกษา" class="rounded-lg border border-indigo-200 dark:border-indigo-800 px-2 py-1.5 bg-white dark:bg-slate-800 font-semibold text-indigo-700 dark:text-indigo-300 outline-none">
+              <option value="ALL">ทุกปีการศึกษา</option>
+              <option value="2569">ปี 2569</option>
+              <option value="2570">ปี 2570</option>
+            </select>
+            <select id="adminSessionSelect" onchange="switchAdminSession(this.value)"  class="rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1.5 bg-white dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100 outline-none max-w-[260px]">
               <option value="1">กำลังโหลดรอบแบบสอบถาม...</option>
             </select>
             <span id="adminSessionIdBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold shrink-0">#1</span>
@@ -122,6 +128,7 @@
           <button id="tabBtn_settings" onclick="switchTab('settings')" class="px-3 sm:px-4 py-3 text-slate-500">⚙️ ตั้งค่า</button>
           <button id="tabBtn_master" onclick="switchTab('master')" class="hidden px-3 sm:px-4 py-3 text-emerald-600 dark:text-emerald-400 font-semibold">🏫 คลังรายชื่อกลาง</button>
           <button id="tabBtn_teachers" onclick="switchTab('teachers')" class="hidden px-3 sm:px-4 py-3 text-amber-600 dark:text-amber-400 font-semibold">👑 จัดการครู &amp; สิทธิ์</button>
+        <button id="tabBtn_overview" onclick="switchTab('overview')" class="hidden px-3 sm:px-4 py-3 text-teal-600 dark:text-teal-400 font-semibold">🌐 ภาพรวมโรงเรียน</button>
         <button id="tabBtn_auditlog" onclick="switchTab('auditlog')" class="hidden px-3 sm:px-4 py-3 text-purple-600 dark:text-purple-400 font-semibold">📜 ประวัติการใช้งาน</button>
         <button id="tabBtn_devmsgs" onclick="switchTab('devmsgs')" class="hidden px-3 sm:px-4 py-3 text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1.5"><span>📩 ข้อความติดต่อ</span><span id="devMsgsUnreadBadge" class="hidden px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold leading-none">0</span></button>
         </div>
@@ -683,6 +690,7 @@
               <tbody id="studentsManageBody" class="divide-y dark:divide-slate-700"></tbody>
             </table>
           </div>
+          <div id="studentsPaginationBar" class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-600 dark:text-slate-300"></div>
         </div>
       </div>
 
@@ -1151,6 +1159,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" onclick="downloadTemplate()" class="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-semibold">⬇️ ไฟล์ตัวอย่าง (.csv)</button>
+              <button type="button" onclick="openPromoteClassesModal()" class="text-xs bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1 rounded-lg font-semibold transition">🎓 เลื่อนชั้นทั้งโรงเรียน</button>
               <button type="button" onclick="exportMasterRosterExcel()" class="text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-semibold">📊 ส่งออกคลังกลาง (.xlsx)</button>
             </div>
           </div>
@@ -1243,6 +1252,7 @@
               <tbody id="masterRosterBody" class="divide-y dark:divide-slate-700"></tbody>
             </table>
           </div>
+          <div id="masterPaginationBar" class="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-600 dark:text-slate-300"></div>
         </div>
       </div>
     </section>
@@ -1275,7 +1285,7 @@
             </div>
             <div>
               <label class="block font-semibold mb-1">รหัสผ่านเริ่มต้น (เว้นว่าง = สุ่มอัตโนมัติ)</label>
-              <input id="newTeacherPassword" type="text" placeholder="เว้นว่าง = Teacher@01, Teacher@02..." class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+              <input id="newTeacherPassword" type="text" placeholder="เว้นว่าง = สุ่มรหัสตัวเลข 6 หลักอัตโนมัติ" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
             </div>
             <div>
               <label class="block font-semibold mb-1">ระดับสิทธิ์</label>
@@ -1362,6 +1372,38 @@
       </div>
 
       <!-- TAB: ประวัติการใช้งาน (Audit Log) -->
+            <!-- TAB: ภาพรวมทั้งโรงเรียน (School-Wide Overview - v113) -->
+      <div id="tab_overview" class="hidden space-y-4">
+        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b dark:border-slate-700 pb-3">
+            <div>
+              <h4 class="font-bold text-base">🌐 Dashboard ภาพรวมทั้งโรงเรียน</h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400">สรุปสถานะทุกรอบแบบสอบถาม/ข้อสอบ/ประเมินของครูทุกคนในระบบ</p>
+            </div>
+            <button type="button" onclick="loadSchoolOverviewDashboard()" class="bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold transition">🔄 โหลดข้อมูลภาพรวม</button>
+          </div>
+          <div id="schoolOverviewKpiGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center"></div>
+          <div class="overflow-x-auto border dark:border-slate-700 rounded-xl">
+            <table class="w-full text-left text-xs whitespace-nowrap">
+              <thead class="bg-slate-100 dark:bg-slate-800">
+                <tr>
+                  <th class="px-3 py-2">ปีการศึกษา</th>
+                  <th class="px-3 py-2">รอบ / ชื่อกิจกรรม</th>
+                  <th class="px-3 py-2">ประเภท</th>
+                  <th class="px-3 py-2">ครูผู้รับผิดชอบ</th>
+                  <th class="px-3 py-2 text-center">สถานะ</th>
+                  <th class="px-3 py-2 text-center">ส่งแล้ว / นักเรียน</th>
+                  <th class="px-3 py-2 text-right">เปิดดู</th>
+                </tr>
+              </thead>
+              <tbody id="schoolOverviewTableBody" class="divide-y dark:divide-slate-700">
+                <tr><td colspan="7" class="px-3 py-6 text-center text-slate-400">กดปุ่ม "โหลดข้อมูลภาพรวม" เพื่อดูสถิติทั้งโรงเรียน</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div id="tab_auditlog" class="hidden max-w-6xl mx-auto px-4 mt-4">
         <div class="card-surface rounded-2xl shadow-sm p-4 sm:p-5 border space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1538,6 +1580,23 @@
           <option value="NICK_ONLY">ชื่อเล่นอย่างเดียว (ตามที่เลือก)</option>
           <option value="FULL_ONLY">ชื่อจริง-นามสกุลอย่างเดียว</option>
         </select>
+
+        <div class="w-full pt-2 mt-1 border-t border-slate-200 flex flex-wrap items-center gap-2">
+          <span class="font-semibold text-slate-700">ผู้ตรวจ/ผู้ลงนาม:</span>
+          <input id="indSignerNameInput" type="text" oninput="saveAndRenderIndSignature()" placeholder="ชื่อผู้ตรวจ/ครูประจำชั้น (เว้นว่าง = ไม่ขึ้นชื่อ/ลายเซ็น)"
+            class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-white text-slate-800 w-56 outline-none" />
+          <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 transition">
+            ✍️ เพิ่มรูป/วาดลายเซ็น
+            <input id="indSignerFileInput" type="file" accept="image/*" onchange="handleIndSignerFile(event)" class="hidden" />
+          </label>
+          <button type="button" onclick="openIndSignaturePad()" class="bg-amber-50 hover:bg-amber-100 text-amber-800 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-amber-300 transition">
+            🖊️ เซ็นบนหน้าจอ
+          </button>
+          <button type="button" id="indClearSigBtn" onclick="clearIndSignature()" class="hidden text-rose-600 hover:underline text-xs font-semibold">
+            ลบลายเซ็น
+          </button>
+          <span id="indSigStatusBadge" class="text-[11px] text-slate-500">ไม่แสดงช่องชื่อ/ลายเซ็นบนกระดาษ</span>
+        </div>
       </div>
 
       <div class="p-4 sm:p-6 overflow-y-auto bg-slate-200/80 flex-1">
@@ -1563,6 +1622,10 @@
             <option value="satisfaction">⭐ แบบประเมินความพึงพอใจ (ระดับ 1–5 + ข้อเสนอแนะ)</option>
             <option value="quiz">📝 แบบทดสอบออนไลน์ (ปรนัย ก ข ค ง + ตรวจคะแนนอัตโนมัติ)</option>
           </select>
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">ปีการศึกษา</label>
+          <input id="newSessAcademicYear" type="text" value="2569" placeholder="เช่น 2569" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
         </div>
         <div>
           <label class="block font-semibold mb-1">ชื่อหัวข้อ / ชื่อวิชา / กิจกรรม *</label>
@@ -1601,6 +1664,7 @@
   <script src="config.js"></script>
   <script src="admin.js"></script>
   <script src="omr.js"></script>
+  <script src="admin-pro-v113.js"></script>
 
   <!-- Modal: ดูรูปโปรไฟล์ขนาดใหญ่ (Lightbox) -->
   <div id="avatarPreviewModal" class="hidden fixed inset-0 bg-black/75 z-[70] flex items-center justify-center p-4" onclick="if(event.target===this) closeAvatarPreviewModal()">
@@ -1620,6 +1684,100 @@
     </div>
   </div>
   <input id="adminMasterAvatarFileInput" type="file" accept="image/*" class="hidden" onchange="handleAdminMasterAvatarFile(this)" />
+
+
+  <!-- Modal: วาดลายเซ็นสำหรับใบคำตอบรายบุคคล -->
+  <div id="indSignaturePadModal" class="hidden fixed inset-0 bg-black/70 z-[75] flex items-center justify-center p-4" onclick="if(event.target===this) closeIndSignaturePad()">
+    <div class="bg-white text-slate-900 rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl border">
+      <div class="flex items-center justify-between border-b pb-2">
+        <h4 class="font-bold text-sm">🖊️ เซ็นลายเซ็นผู้ตรวจ / ครูประจำชั้น</h4>
+        <button type="button" onclick="closeIndSignaturePad()" class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+      </div>
+      <div class="border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 overflow-hidden">
+        <canvas id="indSignatureCanvas" width="420" height="160" class="w-full h-40 touch-none block bg-white"></canvas>
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="button" onclick="clearIndSignatureCanvas()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-100">ล้างกระดาน</button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeIndSignaturePad()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">ยกเลิก</button>
+          <button type="button" onclick="applyIndSignatureCanvas()" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">ใช้ลายเซ็นนี้</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Modal: โปรไฟล์ของฉัน (เปลี่ยนชื่อหน้าแอดมิน & เปลี่ยนรหัสผ่าน 6 หลัก) (v113) -->
+  <div id="adminProfileModal" class="hidden fixed inset-0 bg-black/65 z-[75] flex items-center justify-center p-4" onclick="if(event.target===this) closeAdminProfileModal()">
+    <div class="card-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border">
+      <div class="flex items-center justify-between border-b dark:border-slate-700 pb-2.5">
+        <h3 class="font-bold text-base">👤 โปรไฟล์ของฉัน (เปลี่ยนชื่อ &amp; รหัสผ่าน)</h3>
+        <button type="button" onclick="closeAdminProfileModal()" class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">ชื่อที่แสดงในหน้าแอดมิน (เปลี่ยนชื่อได้)</label>
+          <input id="profileDisplayNameInput" type="text" placeholder="เช่น ครูสมชาย ใจดี" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+        </div>
+        <button id="saveProfileNameBtn" type="button" onclick="saveAdminDisplayName()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-xl font-semibold transition">💾 บันทึกชื่อใหม่</button>
+        <div class="border-t dark:border-slate-700 pt-3 space-y-2.5">
+          <div class="font-bold text-slate-700 dark:text-slate-200">🔑 เปลี่ยนรหัสผ่านของฉัน (ตัวเลข 6 หลัก)</div>
+          <input id="profileNewPw1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="รหัสผ่านใหม่ (ตัวเลข 6 หลัก)" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 tracking-widest outline-none" />
+          <input id="profileNewPw2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="ยืนยันรหัสผ่านใหม่ (ตัวเลข 6 หลัก)" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 tracking-widest outline-none" />
+          <button id="saveProfilePwBtn" type="button" onclick="saveAdminSelfPassword()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl font-semibold transition">🔐 บันทึกรหัสผ่าน 6 หลักใหม่</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: บังคับเปลี่ยนรหัสผ่าน 6 หลักครั้งแรก (ผู้ช่วยดูแล / ครู / ผู้ดูแลระบบประจำ) (v113) -->
+  <div id="forcePasswordChangeModal" class="hidden fixed inset-0 bg-black/80 z-[85] flex items-center justify-center p-4">
+    <div class="card-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-amber-300 dark:border-amber-700">
+      <div class="space-y-1 border-b dark:border-slate-700 pb-3">
+        <h3 class="font-bold text-base text-amber-700 dark:text-amber-300">🔐 บังคับเปลี่ยนรหัสผ่าน 6 หลักครั้งแรก</h3>
+        <p class="text-xs text-slate-600 dark:text-slate-300">
+          เพื่อความปลอดภัย กรุณาเปลี่ยนรหัสผ่านจากรหัสเริ่มต้นที่ได้รับ เป็น <b>ตัวเลข 6 หลักใหม่</b> ก่อนเริ่มใช้งานระบบ
+        </p>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">ชื่อ-นามสกุลของคุณ (แก้ไขได้)</label>
+          <input id="forceProfileNameInput" type="text" placeholder="เช่น ครูสมศรี ใจดี" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">รหัสผ่านใหม่ (ตัวเลข 6 หลัก) *</label>
+          <input id="forceNewPw1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="กรอกตัวเลข 6 หลัก เช่น 592841" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm tracking-widest bg-white dark:bg-slate-800 outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">ยืนยันรหัสผ่านใหม่ (ตัวเลข 6 หลัก) *</label>
+          <input id="forceNewPw2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="กรอกตัวเลข 6 หลักให้ตรงกัน" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm tracking-widest bg-white dark:bg-slate-800 outline-none" />
+        </div>
+        <p id="forcePwErrorText" class="hidden text-rose-600 font-semibold"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="forcePwSubmitBtn" type="button" onclick="submitForceAdminPasswordChange()" class="w-full bg-amber-600 hover:bg-amber-700 text-white py-2.5 rounded-xl text-xs font-bold shadow-sm transition">🔐 บันทึกรหัส 6 หลัก &amp; เข้าใช้งาน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: เลื่อนชั้นทั้งโรงเรียนในคลังรายชื่อกลาง (v113) -->
+  <div id="promoteClassesModal" class="hidden fixed inset-0 bg-black/70 z-[75] flex items-center justify-center p-4" onclick="if(event.target===this) closePromoteClassesModal()">
+    <div class="card-surface rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl border">
+      <div class="flex items-center justify-between border-b dark:border-slate-700 pb-2.5">
+        <h3 class="font-bold text-base">🎓 เลื่อนชั้นทั้งโรงเรียน (ขึ้นปีการศึกษาใหม่)</h3>
+        <button type="button" onclick="closePromoteClassesModal()" class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+      </div>
+      <div class="text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
+        <p>ระบบจะเลื่อนระดับชั้นให้อัตโนมัติ เช่น <b>ม.1/1 → ม.2/1</b>, <b>ปวช.1/2 → ปวช.2/2</b>, <b>ปวส.1/1 → ปวส.2/1</b></p>
+        <p>นักเรียนชั้นสูงสุด (เช่น ม.6, ปวช.3, ปวส.2, ป.6) จะถูกเปลี่ยนเป็น <b>จบการศึกษา</b></p>
+      </div>
+      <div id="promoteClassesPreviewList" class="max-h-56 overflow-y-auto border dark:border-slate-700 rounded-xl p-3 text-xs space-y-1 bg-slate-50 dark:bg-slate-800/60"></div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="closePromoteClassesModal()" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold">ยกเลิก</button>
+        <button id="confirmPromoteClassesBtn" type="button" onclick="executePromoteAllClasses()" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">✅ ยืนยันเลื่อนชั้นทั้งหมด</button>
+      </div>
+    </div>
+  </div>
 
 </body>
 </html>

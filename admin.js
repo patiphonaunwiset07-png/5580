@@ -176,6 +176,7 @@ function applyRolePermissionsToUI() {
   devMsgsTabBtn?.classList.toggle('hidden', !showAccounts);
   masterTabBtn?.classList.toggle('hidden', !showMaster);
   auditTabBtn?.classList.toggle('hidden', !showMaster);
+  document.getElementById('tabBtn_overview')?.classList.toggle('hidden', !showMaster);
 
   // ปรับตัวเลือกในฟอร์มเพิ่มบัญชีตามระดับสิทธิ์ของผู้สร้าง (staff_admin เพิ่มได้เฉพาะผู้ช่วยดูแล/ครูใต้สังกัด)
   const newRoleSel = document.getElementById('newTeacherRole');
@@ -199,7 +200,14 @@ function applyRolePermissionsToUI() {
   // 2. แสดง/ซ่อนปุ่มสร้างรอบและลบรอบ
   document.getElementById('createSessionBtn')?.classList.toggle('hidden', !canEdit);
   if (!canEdit) {
-    document.getElementById('deleteSessionBtn')?.classList.add('hidden');
+    const delSBtn = document.getElementById('deleteSessionBtn');
+    if (delSBtn) {
+      delSBtn.classList.add('hidden');
+      delSBtn.style.display = 'none';
+    }
+  } else {
+    const delSBtn = document.getElementById('deleteSessionBtn');
+    if (delSBtn) delSBtn.style.display = '';
   }
 
   // 3. การ์ดและเครื่องมือภายในแท็บจัดการนักเรียน
@@ -268,14 +276,25 @@ async function resolveUserRoleAndUI(user) {
       return null;
     }
 
+    window.currentAdminRoleRow = roleRow || null;
     currentAdminRole = roleRow?.role || 'teacher';
+    if (typeof updateAdminHeaderNameDisplay === 'function') {
+      updateAdminHeaderNameDisplay(user, roleRow);
+    }
+    if (roleRow && roleRow.must_change_password === true && currentAdminRole !== 'super_admin') {
+      if (typeof openForceAdminPasswordModal === 'function') {
+        openForceAdminPasswordModal(roleRow);
+      }
+    }
   } catch (e) {
     currentAdminRole = 'teacher';
   }
 
   applyRolePermissionsToUI();
-  if (canManageAccounts()) {
+  if (canManageTeamHierarchy()) {
     await loadTeachersList();
+  }
+  if (canManageAccounts()) {
     await loadDevMessages();
   }
   return currentAdminRole;
@@ -384,17 +403,14 @@ const statusBadge = t.is_active !== false
 }
 
 function generateAutoTeacherPassword() {
-  // นับจำนวนครู/ผู้ใช้ที่มีอยู่แล้วเพื่อรันเลข 2 หลักต่อจากเดิม (เช่น Teacher@01, Teacher@02, ...)
-  const existingCount = Array.isArray(allTeachersCache) ? allTeachersCache.length : 0;
-  let nextNum = existingCount + 1;
   const usedPasswords = new Set(
     Array.from(document.querySelectorAll('[data-generated-pw]')).map(el => el.dataset.generatedPw)
   );
-  const formatSeq = (n) => `Teacher@${String(n).padStart(2, '0')}`;
-  let candidate = formatSeq(nextNum);
-  while (usedPasswords.has(candidate)) {
-    nextNum += 1;
-    candidate = formatSeq(nextNum);
+  let candidate = String(Math.floor(100000 + Math.random() * 900000));
+  let guard = 0;
+  while (usedPasswords.has(candidate) && guard < 100) {
+    candidate = String(Math.floor(100000 + Math.random() * 900000));
+    guard++;
   }
   return candidate;
 }
@@ -479,6 +495,7 @@ async function createTeacherAccount() {
       full_name: fullName,
       role,
       is_active: true,
+      must_change_password: role !== 'super_admin',
       supervised_by_user_id: role === 'super_admin' ? null : supUserId,
       supervised_by_email: role === 'super_admin' ? '' : supEmail
     };
@@ -775,9 +792,17 @@ function renderSessionDropdown() {
   const delBtn = document.getElementById('deleteSessionBtn');
   if (!sel) return;
 
+  if (typeof syncAcademicYearFilterDropdown === 'function') {
+    syncAcademicYearFilterDropdown(teacherSessions);
+  }
+  const activeYear = document.getElementById('adminYearFilterSelect')?.value || 'ALL';
+  const filteredSessions = activeYear === 'ALL'
+    ? teacherSessions
+    : teacherSessions.filter(s => String(s.academic_year || '2569').trim() === activeYear);
+  const displaySessions = filteredSessions.length > 0 ? filteredSessions : teacherSessions;
   const seqMap = getTeacherSessionNumberMap(teacherSessions);
   sel.innerHTML = '';
-  teacherSessions.forEach(s => {
+  displaySessions.forEach(s => {
     const opt = document.createElement('option');
     opt.value = String(s.id);
     const seqNo = seqMap.get(Number(s.id)) || 1;
@@ -797,7 +822,7 @@ function renderSessionDropdown() {
   if (frontLink && typeof getSurveyFrontUrl === 'function') {
     frontLink.href = getSurveyFrontUrl('ALL');
   }
-  if (delBtn) delBtn.classList.toggle('hidden', teacherSessions.length <= 1);
+  if (delBtn) delBtn.classList.toggle('hidden', !canEditContent() || teacherSessions.length <= 1);
 }
 
 async function switchAdminSession(newSessionId) {
@@ -845,6 +870,7 @@ async function createNewSession() {
         owner_id: user?.id || null,
         owner_email: (user?.email || '').trim().toLowerCase(),
         session_type,
+        academic_year: (document.getElementById('newSessAcademicYear')?.value || '2569').trim() || '2569',
         title,
         subtitle: subtitle || (session_type === 'satisfaction' ? 'กรุณาเลือกระดับความพึงพอใจตามความเป็นจริง' : session_type === 'quiz' ? 'เลือกคำตอบที่ถูกต้องที่สุดเพียงข้อเดียว' : 'เลือกชื่อเพื่อนตามความรู้สึกจริง')
       }])
@@ -884,7 +910,7 @@ async function createNewSession() {
         full_name: s.full_name,
         nickname: s.nickname || '',
         avatar_url: s.avatar_url || '',
-        pin: s.pin || String(Math.floor(1000 + Math.random() * 9000))
+        pin: s.pin || String(Math.floor(100000 + Math.random() * 900000))
       }));
       await db.from('students').insert(stRows);
     }
@@ -973,6 +999,7 @@ async function showDashboardUI(userOrEmail) {
   document.getElementById('loginBox').classList.add('hidden');
   document.getElementById('dashboardBox').classList.remove('hidden');
   document.getElementById('logoutBtn').classList.remove('hidden');
+  document.getElementById('adminProfileBtn')?.classList.remove('hidden');
 
   try {
     const role = await resolveUserRoleAndUI(userObj);
@@ -1028,7 +1055,8 @@ function switchTab(tab) {
   if (tab === 'teachers' && !canManageTeamHierarchy()) tab = 'summary';
   if ((tab === 'master' || tab === 'auditlog') && !canManageMasterRoster()) tab = 'summary';
   if ((tab === 'omr' || tab === 'students' || tab === 'questions' || tab === 'settings') && !canEditContent()) tab = 'summary';
-  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'auditlog', 'devmsgs'].forEach(t => {
+  if (tab === 'overview' && !canManageMasterRoster()) tab = 'summary';
+  ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'overview', 'auditlog', 'devmsgs'].forEach(t => {
     document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
     document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);
   });
@@ -2267,10 +2295,13 @@ function renderStudentsManageTable(students) {
     roomCounts[r] = (roomCounts[r] || 0) + 1;
   });
 
+  const pagedList = typeof paginateArrayAndRenderBar === 'function'
+    ? paginateArrayAndRenderBar(sorted, 'students', 'studentsPaginationBar', () => renderFilteredStudents())
+    : sorted;
   let lastRoom = null;
   const rowsHtml = [];
 
-  sorted.forEach(s => {
+  pagedList.forEach(s => {
     const room = s.classroom || 'ทั่วไป';
     if (room !== lastRoom) {
       lastRoom = room;
@@ -2437,7 +2468,7 @@ async function bulkRegeneratePins() {
       const chunk = ids.slice(i, i + batchSize);
       const results = await Promise.all(
         chunk.map(id => {
-          const newPin = String(Math.floor(1000 + Math.random() * 9000));
+          const newPin = String(Math.floor(100000 + Math.random() * 900000));
           return db.from('students').update({ pin: newPin }).eq('id', id);
         })
       );
@@ -2682,16 +2713,32 @@ function buildSingleSurveySheetHtml(respObj, qList, nameMode, surveyTitle) {
         </div>
       </div>
 
-      <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #94a3b8; display:flex; justify-content:space-between; align-items:flex-end; font-size:11.5px; color:#475569;">
-        <div>
-          <div>สถานะเอกสาร: ${isBlank ? 'แบบฟอร์มเปล่าสำหรับแจกนักเรียน' : 'บันทึกคำตอบจากระบบเรียบร้อยแล้ว'}</div>
-          <div style="margin-top:2px;">จำนวนข้อประเมินทั้งหมด: ${totalQ} ข้อ</div>
-        </div>
-        <div style="text-align:right;">
-          <div>ลงชื่อผู้ตรวจ/ครูประจำชั้น _______________________</div>
-          <div style="margin-top:4px;">วันที่ ____ / ____________ / ________</div>
-        </div>
-      </div>
+      ${(() => {
+        const sigState = typeof getIndSignatureState === 'function'
+          ? getIndSignatureState()
+          : { name: '', signatureData: '' };
+        const hasName = Boolean(sigState.name && sigState.name.trim());
+        const hasSig = Boolean(sigState.signatureData && sigState.signatureData.trim());
+        const showSignerBlock = hasName || hasSig;
+
+        const signerRightHtml = showSignerBlock ? `
+          <div style="text-align:right; min-width:210px;">
+            ${hasSig ? `<div style="display:flex; justify-content:flex-end; margin-bottom:2px;"><img src="${sigState.signatureData}" alt="ลายเซ็น" style="max-height:42px; max-width:160px; object-fit:contain;" /></div>` : ''}
+            <div>ลงชื่อผู้ตรวจ/ครูประจำชั้น ${hasName ? `<span style="font-weight:600; color:#0f172a; border-bottom:1px dotted #64748b; padding:0 8px;">${escapeHtml(sigState.name.trim())}</span>` : '_______________________'}</div>
+            <div style="margin-top:4px;">วันที่ ____ / ____________ / ________</div>
+          </div>
+        ` : '';
+
+        return `
+          <div style="margin-top:18px; padding-top:10px; border-top:1px dashed #94a3b8; display:flex; justify-content:${showSignerBlock ? 'space-between' : 'flex-start'}; align-items:flex-end; font-size:11.5px; color:#475569;">
+            <div>
+              <div>สถานะเอกสาร: ${isBlank ? 'แบบฟอร์มเปล่าสำหรับแจกนักเรียน' : 'บันทึกคำตอบจากระบบเรียบร้อยแล้ว'}</div>
+              <div style="margin-top:2px;">จำนวนข้อประเมินทั้งหมด: ${totalQ} ข้อ</div>
+            </div>
+            ${signerRightHtml}
+          </div>
+        `;
+      })()}
     </div>
   `;
 }
@@ -2724,6 +2771,7 @@ function openIndividualPdfModal(preselectResponseId = null) {
     sel.appendChild(opt);
   });
 
+  syncIndSignatureControlsUI();
   renderIndividualSheetsPreview();
   document.getElementById('individualPdfModal').classList.remove('hidden');
 }
@@ -2795,7 +2843,7 @@ async function addSingleStudent() {
   let prefix = document.getElementById('addStPrefix').value.trim();
   let rawName = document.getElementById('addStName').value.trim();
   const nickname = document.getElementById('addStNick').value.trim();
-  const pin = document.getElementById('addStPin').value.trim() || String(Math.floor(1000 + Math.random() * 9000));
+  const pin = document.getElementById('addStPin').value.trim() || String(Math.floor(100000 + Math.random() * 900000));
 
   if (!rawName) return showToast('กรุณากรอกชื่อ-นามสกุล', true);
   const split = splitPrefixFromName(rawName);
@@ -3325,7 +3373,7 @@ function handleFileSelect(e) {
           const roomCount = parsedImportStudents.filter(x => x.classroom === classroom).length;
           no = String(roomCount + 1);
         }
-        if (!pin) pin = String(Math.floor(1000 + Math.random() * 9000));
+        if (!pin) pin = String(Math.floor(100000 + Math.random() * 900000));
         if (full_name) parsedImportStudents.push({ classroom, no, student_code, prefix, full_name, nickname, pin });
       }
 
@@ -3535,7 +3583,7 @@ async function randomizeSessionStudentPins() {
   try {
     let updated = 0;
     for (const st of targets) {
-      const nextPin = String(Math.floor(1000 + Math.random() * 9000));
+      const nextPin = String(Math.floor(100000 + Math.random() * 900000));
       const { error } = await db.from('students').update({ pin: nextPin }).eq('id', st.id);
       if (error) throw error;
       st.pin = nextPin;
@@ -4134,7 +4182,7 @@ async function handleAdminRowAvatarUpload(event) {
   const stId = activeAvatarUploadStudentId;
   if (!file || !stId) return;
   try {
-    const dataUrl = await compressAvatarImageFile(file, 180, 0.8);
+    const dataUrl = typeof uploadAvatarToStorageOrDataUrl === 'function' ? await uploadAvatarToStorageOrDataUrl(file, 'students', stId, 240, 0.82) : await compressAvatarImageFile(file, 180, 0.8);
     const prevSt = (dashboardCache?.allStudents || dashboardCache?.students || []).find(s => s.id === stId);
     const { error } = await db.from('students').update({ avatar_url: dataUrl }).eq('id', stId);
     if (error) throw error;
@@ -4311,7 +4359,7 @@ async function pullFromMasterRosterToSession() {
           full_name: fn,
           nickname: s.nickname || '',
           avatar_url: s.avatar_url || '',
-          pin: String(s.default_pin || '').trim() || String(Math.floor(1000 + Math.random() * 9000))
+          pin: String(s.default_pin || '').trim() || String(Math.floor(100000 + Math.random() * 900000))
         });
       }
     });
@@ -4466,7 +4514,7 @@ function handleMasterFileSelect(e) {
           const roomCount = parsedMasterStudents.filter(x => x.classroom === classroom).length;
           no = String(roomCount + 1);
         }
-        if (!default_pin) default_pin = String(Math.floor(1000 + Math.random() * 9000));
+        if (!default_pin) default_pin = String(Math.floor(100000 + Math.random() * 900000));
         if (full_name) {
           parsedMasterStudents.push({ classroom, no, student_code, prefix, full_name, nickname, default_pin });
         }
@@ -4556,7 +4604,7 @@ async function addSingleMasterStudent() {
   let prefix = (document.getElementById('masterAddPrefix')?.value || '').trim();
   const rawName = (document.getElementById('masterAddName')?.value || '').trim();
   const nickname = (document.getElementById('masterAddNick')?.value || '').trim();
-  const default_pin = (document.getElementById('masterAddPin')?.value || '').trim() || String(Math.floor(1000 + Math.random() * 9000));
+  const default_pin = (document.getElementById('masterAddPin')?.value || '').trim() || String(Math.floor(100000 + Math.random() * 900000));
 
   if (!rawName) return showToast('กรุณากรอกชื่อ-นามสกุล', true);
   const split = splitPrefixFromName(rawName);
@@ -4670,7 +4718,10 @@ function renderMasterRosterTable() {
     return;
   }
 
-  tbody.innerHTML = filtered.map(s => `
+  const pagedMaster = typeof paginateArrayAndRenderBar === 'function'
+    ? paginateArrayAndRenderBar(filtered, 'master', 'masterPaginationBar', () => renderMasterRosterTable())
+    : filtered;
+  tbody.innerHTML = pagedMaster.map(s => `
     <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
       <td class="px-3 py-2 text-center">
         <button type="button" onclick="${s.avatar_url ? `openAvatarPreviewModal('${escapeJs(s.avatar_url)}', '${escapeJs(formatFullName(s))}', ${s.id}, 'master')` : `triggerAdminMasterAvatarUpload(${s.id})`}" title="${s.avatar_url ? 'คลิกเพื่อดูรูปขนาดใหญ่ / เปลี่ยนรูป' : 'คลิกเพื่ออัปโหลดรูปโปรไฟล์'}"
@@ -5677,27 +5728,9 @@ async function handleAdminMasterAvatarFile(inputEl) {
   pendingMasterAvatarId = null;
 
   try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const maxSide = 320;
-          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.82));
-        };
-        img.onerror = reject;
-        img.src = reader.result;
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
+    const dataUrl = typeof uploadAvatarToStorageOrDataUrl === 'function'
+      ? await uploadAvatarToStorageOrDataUrl(file, 'master', targetId, 320, 0.82)
+      : await compressAvatarImageFile(file, 320, 0.82);
 
     const { error } = await db.from('school_students').update({ avatar_url: dataUrl, updated_at: new Date().toISOString() }).eq('id', targetId);
     if (error) throw error;
@@ -5790,4 +5823,183 @@ async function changeTeacherSupervisor(userId, supUserId) {
     renderTeachersTable();
     showToast('บันทึกผู้ดูแลหลักไม่สำเร็จ: ' + err.message, true);
   }
+}
+
+
+// ==============================================================================
+// ระบบเพิ่มชื่อผู้ตรวจ/ลายเซ็นในหน้าคำตอบรายคน (ซ่อนช่องชื่อ/ลายเซ็นเมื่อไม่ระบุ) (v112)
+// ==============================================================================
+const IND_SIG_STORAGE_KEY = 'who_is_it_ind_sheet_signer_v112';
+let indSigDrawing = false;
+let indSigLastPt = null;
+
+function getIndSignatureState() {
+  try {
+    const raw = localStorage.getItem(IND_SIG_STORAGE_KEY);
+    if (!raw) return { name: '', signatureData: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      name: String(parsed?.name || ''),
+      signatureData: String(parsed?.signatureData || '')
+    };
+  } catch (_) {
+    return { name: '', signatureData: '' };
+  }
+}
+
+function setIndSignatureState(nextState) {
+  try {
+    localStorage.setItem(IND_SIG_STORAGE_KEY, JSON.stringify({
+      name: String(nextState?.name || ''),
+      signatureData: String(nextState?.signatureData || '')
+    }));
+  } catch (_) {}
+  syncIndSignatureControlsUI();
+}
+
+function syncIndSignatureControlsUI() {
+  const st = getIndSignatureState();
+  const nameInp = document.getElementById('indSignerNameInput');
+  const delBtn = document.getElementById('indClearSigBtn');
+  const badge = document.getElementById('indSigStatusBadge');
+
+  if (nameInp && nameInp.value !== st.name) {
+    nameInp.value = st.name;
+  }
+  const hasName = Boolean(st.name && st.name.trim());
+  const hasSig = Boolean(st.signatureData && st.signatureData.trim());
+  if (delBtn) delBtn.classList.toggle('hidden', !hasSig);
+  if (badge) {
+    if (hasName || hasSig) {
+      badge.textContent = hasSig && hasName
+        ? 'แสดงชื่อและลายเซ็นบนกระดาษแล้ว'
+        : hasSig
+          ? 'แสดงลายเซ็นบนกระดาษแล้ว'
+          : 'แสดงชื่อผู้ตรวจบนกระดาษแล้ว';
+      badge.className = 'text-[11px] text-emerald-700 font-semibold';
+    } else {
+      badge.textContent = 'ไม่แสดงช่องชื่อ/ลายเซ็นบนกระดาษ';
+      badge.className = 'text-[11px] text-slate-500';
+    }
+  }
+}
+
+function saveAndRenderIndSignature() {
+  const cur = getIndSignatureState();
+  const nameVal = String(document.getElementById('indSignerNameInput')?.value || '');
+  setIndSignatureState({ name: nameVal, signatureData: cur.signatureData });
+  renderIndividualSheetsPreview();
+}
+
+function handleIndSignerFile(e) {
+  const file = e?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 360;
+      const maxH = 120;
+      const scale = Math.min(1, maxW / Math.max(1, img.width), maxH / Math.max(1, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/png');
+      const cur = getIndSignatureState();
+      setIndSignatureState({ name: cur.name, signatureData: dataUrl });
+      renderIndividualSheetsPreview();
+      showToast('เพิ่มลายเซ็นเรียบร้อยแล้ว');
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+}
+
+function clearIndSignature() {
+  const cur = getIndSignatureState();
+  setIndSignatureState({ name: cur.name, signatureData: '' });
+  renderIndividualSheetsPreview();
+  showToast('ลบลายเซ็นเรียบร้อยแล้ว');
+}
+
+function getIndCanvasPoint(canvas, evt) {
+  const rect = canvas.getBoundingClientRect();
+  const clientX = evt.touches?.[0]?.clientX ?? evt.clientX;
+  const clientY = evt.touches?.[0]?.clientY ?? evt.clientY;
+  const scaleX = canvas.width / Math.max(1, rect.width);
+  const scaleY = canvas.height / Math.max(1, rect.height);
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY
+  };
+}
+
+function bindIndSignatureCanvasEvents() {
+  const canvas = document.getElementById('indSignatureCanvas');
+  if (!canvas || canvas.dataset.bound === '1') return;
+  canvas.dataset.bound = '1';
+
+  const startDraw = (e) => {
+    e.preventDefault();
+    indSigDrawing = true;
+    indSigLastPt = getIndCanvasPoint(canvas, e);
+  };
+  const moveDraw = (e) => {
+    if (!indSigDrawing) return;
+    e.preventDefault();
+    const pt = getIndCanvasPoint(canvas, e);
+    const ctx = canvas.getContext('2d');
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(indSigLastPt.x, indSigLastPt.y);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    indSigLastPt = pt;
+  };
+  const endDraw = () => {
+    indSigDrawing = false;
+    indSigLastPt = null;
+  };
+
+  canvas.addEventListener('mousedown', startDraw);
+  canvas.addEventListener('mousemove', moveDraw);
+  window.addEventListener('mouseup', endDraw);
+  canvas.addEventListener('touchstart', startDraw, { passive: false });
+  canvas.addEventListener('touchmove', moveDraw, { passive: false });
+  window.addEventListener('touchend', endDraw);
+}
+
+function openIndSignaturePad() {
+  bindIndSignatureCanvasEvents();
+  clearIndSignatureCanvas();
+  document.getElementById('indSignaturePadModal')?.classList.remove('hidden');
+}
+
+function closeIndSignaturePad() {
+  indSigDrawing = false;
+  document.getElementById('indSignaturePadModal')?.classList.add('hidden');
+}
+
+function clearIndSignatureCanvas() {
+  const canvas = document.getElementById('indSignatureCanvas');
+  if (!canvas) return;
+  canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function applyIndSignatureCanvas() {
+  const canvas = document.getElementById('indSignatureCanvas');
+  if (!canvas) return;
+  const dataUrl = canvas.toDataURL('image/png');
+  const cur = getIndSignatureState();
+  setIndSignatureState({ name: cur.name, signatureData: dataUrl });
+  closeIndSignaturePad();
+  renderIndividualSheetsPreview();
+  showToast('บันทึกลายเซ็นจากหน้าจอเรียบร้อยแล้ว');
 }

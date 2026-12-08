@@ -1181,3 +1181,215 @@ create policy "Hierarchy read responses" on public.responses
   using (public.can_view_session_data(session_id));
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- อัปเกรดระบบเต็มรูปแบบ v113:
+-- 1) Database Indexes เพิ่มความเร็วสูงสุด
+-- 2) Supabase Storage Bucket (avatars) สำหรับเก็บรูปโปรไฟล์
+-- 3) Server Time RPC สำหรับจับเวลาสอบอ้างอิงเวลาเซิร์ฟเวอร์
+-- 4) ปีการศึกษา (academic_year)
+-- 5) เปลี่ยนชื่อ/โปรไฟล์แอดมิน + บังคับเปลี่ยนรหัส 6 หลักครั้งแรก (นักเรียน -> ผู้ดูแลประจำ)
+-- ==============================================================================
+
+-- 1. Database Indexes
+create index if not exists idx_students_session_classroom on public.students (session_id, classroom);
+create index if not exists idx_responses_session_classroom on public.responses (session_id, classroom);
+create index if not exists idx_questions_session_order on public.questions (session_id, sort_order);
+create index if not exists idx_school_students_classroom_name on public.school_students (classroom, full_name);
+create index if not exists idx_user_roles_supervisor on public.user_roles (supervised_by_user_id);
+
+-- 2. Supabase Storage Bucket สำหรับรูปโปรไฟล์นักเรียน (avatars)
+insert into storage.buckets (id, name, public)
+values ('avatars', 'avatars', true)
+on conflict (id) do update set public = true;
+
+drop policy if exists "Public read avatars" on storage.objects;
+create policy "Public read avatars" on storage.objects
+  for select to public
+  using (bucket_id = 'avatars');
+
+drop policy if exists "Authenticated upload avatars" on storage.objects;
+create policy "Authenticated upload avatars" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'avatars');
+
+drop policy if exists "Authenticated update avatars" on storage.objects;
+create policy "Authenticated update avatars" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'avatars')
+  with check (bucket_id = 'avatars');
+
+drop policy if exists "Authenticated delete avatars" on storage.objects;
+create policy "Authenticated delete avatars" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'avatars');
+
+-- 3. เวลาเซิร์ฟเวอร์สำหรับจับเวลาสอบออนไลน์ (ป้องกันแก้เวลานาฬิกาเครื่อง)
+create or replace function public.get_server_time()
+returns timestamptz
+language sql
+security definer
+as $$
+  select now();
+$$;
+
+grant execute on function public.get_server_time() to anon, authenticated;
+
+-- 4. ปีการศึกษาในตาราง survey_sessions
+alter table public.survey_sessions
+  add column if not exists academic_year text default '2569';
+
+-- 5. คอลัมน์บังคับเปลี่ยนรหัสผ่าน/PIN 6 หลักครั้งแรก
+alter table public.user_roles
+  add column if not exists must_change_password boolean default false;
+
+alter table public.students
+  add column if not exists must_change_pin boolean default true;
+
+-- 6. ฟังก์ชันให้ผู้ใช้ที่ล็อกอินเปลี่ยนชื่อตัวเองและปลดสถานะบังคับเปลี่ยนรหัสได้อย่างปลอดภัย (ไม่แก้ role)
+create or replace function public.update_my_profile(
+  p_full_name text default null,
+  p_clear_must_change boolean default false
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'กรุณาเข้าสู่ระบบก่อนดำเนินการ';
+  end if;
+
+  update public.user_roles
+  set
+    full_name = case
+      when p_full_name is not null and trim(p_full_name) <> '' then trim(p_full_name)
+      else full_name
+    end,
+    must_change_password = case
+      when p_clear_must_change then false
+      else must_change_password
+    end
+  where user_id = v_uid;
+
+  return true;
+end;
+$$;
+
+grant execute on function public.update_my_profile(text, boolean) to authenticated;
+
+-- 7. ฟังก์ชันตรวจสอบ PIN นักเรียนพร้อมสถานะต้องเปลี่ยนรหัส 6 หลักครั้งแรกหรือไม่
+create or replace function public.check_student_pin_status(p_student_id bigint, p_pin text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_valid boolean := false;
+  v_must_change boolean := false;
+  v_clean_pin text := trim(coalesce(p_pin, ''));
+begin
+  select exists (
+    select 1 from public.student_pins
+    where student_id = p_student_id and trim(pin) = v_clean_pin
+  ) into v_valid;
+
+  if not v_valid then
+    select exists (
+      select 1 from public.students
+      where id = p_student_id and trim(coalesce(pin, '')) = v_clean_pin
+    ) into v_valid;
+  end if;
+
+  if v_valid then
+    select coalesce(must_change_pin, true)
+    into v_must_change
+    from public.students
+    where id = p_student_id;
+  end if;
+
+  return jsonb_build_object(
+    'valid', v_valid,
+    'must_change_pin', coalesce(v_must_change, false)
+  );
+end;
+$$;
+
+grant execute on function public.check_student_pin_status(bigint, text) to anon, authenticated;
+
+-- 8. ฟังก์ชันให้นักเรียนเปลี่ยนรหัส PIN 6 หลักครั้งแรก (ต้องไม่ซ้ำรหัสเดิมที่ครูให้)
+create or replace function public.change_student_pin_first_login(
+  p_student_id bigint,
+  p_old_pin text,
+  p_new_pin text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_old text := trim(coalesce(p_old_pin, ''));
+  v_new text := trim(coalesce(p_new_pin, ''));
+  v_valid boolean := false;
+  v_st record;
+begin
+  if v_new !~ '^[0-9]{6}$' then
+    return jsonb_build_object('ok', false, 'message', 'รหัส PIN ใหม่ต้องเป็นตัวเลข 6 หลักเท่านั้น');
+  end if;
+
+  if v_new = v_old then
+    return jsonb_build_object('ok', false, 'message', 'รหัส PIN ใหม่ต้องไม่ซ้ำกับรหัสแรกที่ได้รับจากครู');
+  end if;
+
+  select exists (
+    select 1 from public.student_pins
+    where student_id = p_student_id and trim(pin) = v_old
+  ) into v_valid;
+
+  if not v_valid then
+    select exists (
+      select 1 from public.students
+      where id = p_student_id and trim(coalesce(pin, '')) = v_old
+    ) into v_valid;
+  end if;
+
+  if not v_valid then
+    return jsonb_build_object('ok', false, 'message', 'รหัส PIN เดิมไม่ถูกต้อง');
+  end if;
+
+  select * into v_st from public.students where id = p_student_id;
+
+  update public.students
+  set pin = v_new,
+      must_change_pin = false
+  where id = p_student_id;
+
+  insert into public.student_pins (student_id, pin, updated_at)
+  values (p_student_id, v_new, now())
+  on conflict (student_id) do update
+    set pin = excluded.pin,
+        updated_at = now();
+
+  -- ซิงก์ PIN ใหม่กลับคลังรายชื่อกลางด้วย
+  if v_st.id is not null then
+    update public.school_students
+    set default_pin = v_new,
+        updated_at = now()
+    where (v_st.master_student_id is not null and id = v_st.master_student_id)
+       or (trim(coalesce(classroom, '')) = trim(coalesce(v_st.classroom, ''))
+           and trim(coalesce(full_name, '')) = trim(coalesce(v_st.full_name, '')));
+  end if;
+
+  return jsonb_build_object('ok', true, 'message', 'เปลี่ยนรหัส PIN 6 หลักเรียบร้อยแล้ว');
+end;
+$$;
+
+grant execute on function public.change_student_pin_first_login(bigint, text, text) to anon, authenticated;
+
+notify pgrst, 'reload schema';

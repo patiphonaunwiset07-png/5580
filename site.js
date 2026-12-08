@@ -704,8 +704,15 @@ function saveDraft() {
       fullName: selectedStudent ? selectedStudent.fullName : '',
       classroom: selectedStudent ? selectedStudent.classroom : '',
       nickname: userNickname,
-      answers
+      answers,
+      savedAt: Date.now()
     }));
+    const badge = document.getElementById('studentAutoSaveBadge');
+    if (badge) {
+      const nowStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      badge.textContent = `💾 บันทึกอัตโนมัติ ${nowStr}`;
+      badge.classList.remove('hidden');
+    }
   } catch (e) {}
 }
 
@@ -799,12 +806,29 @@ async function startSurvey() {
     const inputPin = document.getElementById('studentPinInput').value.trim();
     if (!inputPin) return showToast('กรุณากรอกรหัส PIN ยืนยันตัวตน', true);
     try {
-      const { data: isPinValid, error: pinErr } = await db.rpc('check_student_pin', {
+      let isPinValid = false;
+      let mustChangePin = false;
+      const statusRes = await db.rpc('check_student_pin_status', {
         p_student_id: Number(selectedStudent.id),
         p_pin: inputPin
       });
-      if (pinErr || !isPinValid) {
+      if (!statusRes.error && statusRes.data && typeof statusRes.data === 'object') {
+        isPinValid = Boolean(statusRes.data.valid);
+        mustChangePin = Boolean(statusRes.data.must_change_pin);
+      } else {
+        const { data: legacyValid, error: pinErr } = await db.rpc('check_student_pin', {
+          p_student_id: Number(selectedStudent.id),
+          p_pin: inputPin
+        });
+        isPinValid = !pinErr && Boolean(legacyValid);
+        mustChangePin = isPinValid && !/^[0-9]{6}$/.test(inputPin);
+      }
+      if (!isPinValid) {
         return showToast('รหัส PIN ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', true);
+      }
+      if (mustChangePin) {
+        openStudentForcePinModal(selectedStudent.id, inputPin);
+        return;
       }
     } catch (_) {
       return showToast('ไม่สามารถตรวจสอบรหัส PIN ได้ในขณะนี้', true);
@@ -2574,9 +2598,15 @@ function initQuizProctoringAndShuffle() {
   if (tabBadge) tabBadge.textContent = '0 ครั้ง';
 
   if (limitMin > 0) {
-    const endAtMs = quizStartedAtMs + (limitMin * 60 * 1000);
+    const examTimerKey = `who_is_it_quiz_end_${activeSessionId}_${selectedStudent?.id || 'anon'}`;
+    const nowServerMs = getServerSyncedNowMs();
+    let endAtMs = Number(localStorage.getItem(examTimerKey) || 0);
+    if (!endAtMs || endAtMs < nowServerMs - 60000 || endAtMs > nowServerMs + (limitMin * 60 * 1000) + 60000) {
+      endAtMs = nowServerMs + (limitMin * 60 * 1000);
+      try { localStorage.setItem(examTimerKey, String(endAtMs)); } catch (_) {}
+    }
     const updateClock = () => {
-      const remainSec = Math.max(0, Math.ceil((endAtMs - Date.now()) / 1000));
+      const remainSec = Math.max(0, Math.ceil((endAtMs - getServerSyncedNowMs()) / 1000));
       const mm = String(Math.floor(remainSec / 60)).padStart(2, '0');
       const ss = String(remainSec % 60).padStart(2, '0');
       if (timerDisp) {
@@ -2667,4 +2697,108 @@ function triggerSubmitWebhook(sType, payload, score, maxScore) {
       body: JSON.stringify(bodyPayload)
     }).catch(() => {});
   } catch (_) {}
+}
+
+
+// ==============================================================================
+// ระบบจับเวลาอ้างอิงเซิร์ฟเวอร์ & บังคับเปลี่ยนรหัส PIN 6 หลักครั้งแรกฝั่งนักเรียน (v113)
+// ==============================================================================
+let serverClockOffsetMs = 0;
+let pendingStudentForcePin = { studentId: null, oldPin: '' };
+
+async function syncServerClockOffset() {
+  try {
+    const t0 = Date.now();
+    const { data, error } = await db.rpc('get_server_time');
+    if (!error && data) {
+      const serverMs = new Date(data).getTime();
+      const t1 = Date.now();
+      if (!Number.isNaN(serverMs)) {
+        serverClockOffsetMs = serverMs - Math.round((t0 + t1) / 2);
+      }
+    }
+  } catch (_) {}
+}
+
+function getServerSyncedNowMs() {
+  return Date.now() + serverClockOffsetMs;
+}
+
+window.addEventListener('load', () => {
+  syncServerClockOffset();
+});
+
+function openStudentForcePinModal(studentId, oldPin) {
+  pendingStudentForcePin = { studentId, oldPin };
+  const p1 = document.getElementById('studentNewPin1');
+  const p2 = document.getElementById('studentNewPin2');
+  const errEl = document.getElementById('studentForcePinError');
+  if (p1) p1.value = '';
+  if (p2) p2.value = '';
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+  document.getElementById('studentForcePinModal')?.classList.remove('hidden');
+  setTimeout(() => p1?.focus(), 100);
+}
+
+function cancelStudentForcePinChange() {
+  pendingStudentForcePin = { studentId: null, oldPin: '' };
+  document.getElementById('studentForcePinModal')?.classList.add('hidden');
+}
+
+async function submitStudentForcePinChange() {
+  const p1 = String(document.getElementById('studentNewPin1')?.value || '').trim();
+  const p2 = String(document.getElementById('studentNewPin2')?.value || '').trim();
+  const errEl = document.getElementById('studentForcePinError');
+  const btn = document.getElementById('studentForcePinSubmitBtn');
+
+  const showErr = (msg) => {
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    } else {
+      showToast(msg, true);
+    }
+  };
+
+  if (!/^[0-9]{6}$/.test(p1)) {
+    return showErr('กรุณากรอกรหัส PIN ใหม่เป็นตัวเลข 6 หลักเท่านั้น');
+  }
+  if (p1 !== p2) {
+    return showErr('รหัส PIN 6 หลักทั้งสองช่องไม่ตรงกัน');
+  }
+  if (p1 === String(pendingStudentForcePin.oldPin || '').trim()) {
+    return showErr('รหัส PIN ใหม่ต้องไม่ซ้ำกับรหัสแรกที่ได้รับจากครู');
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'กำลังบันทึก...';
+  }
+  try {
+    const { data, error } = await db.rpc('change_student_pin_first_login', {
+      p_student_id: Number(pendingStudentForcePin.studentId),
+      p_old_pin: pendingStudentForcePin.oldPin,
+      p_new_pin: p1
+    });
+    if (error) throw error;
+    if (data && data.ok === false) {
+      return showErr(data.message || 'เปลี่ยนรหัส PIN ไม่สำเร็จ');
+    }
+    const pinInput = document.getElementById('studentPinInput');
+    if (pinInput) pinInput.value = p1;
+    document.getElementById('studentForcePinModal')?.classList.add('hidden');
+    pendingStudentForcePin = { studentId: null, oldPin: '' };
+    showToast('ตั้งรหัส PIN 6 หลักใหม่เรียบร้อยแล้ว! กำลังเข้าสู่ระบบ...');
+    await startSurvey();
+  } catch (err) {
+    showErr('บันทึกไม่สำเร็จ: ' + (err.message || 'กรุณารัน SQL อัปเดต v113 ก่อนใช้งาน'));
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'บันทึกรหัส 6 หลัก & เข้าสู่ระบบ';
+    }
+  }
 }

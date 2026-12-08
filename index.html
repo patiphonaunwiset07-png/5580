@@ -154,7 +154,7 @@
           </div>
           <div id="studentPinWrap">
             <label class="block text-sm font-medium mb-1.5">รหัส PIN ยืนยันตัวตน <span class="text-rose-500">*</span></label>
-            <input id="studentPinInput" type="password" autocomplete="new-password" inputmode="numeric" placeholder="กรอกรหัส 4 หลัก" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
+            <input id="studentPinInput" type="password" autocomplete="new-password" inputmode="numeric" placeholder="กรอกรหัส PIN (6 หลัก หรือรหัสแรกจากครู)" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-slate-800" />
           </div>
         </div>
 
@@ -462,5 +462,35 @@
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <script src="config.js"></script>
   <script src="site.js"></script>
+
+  <!-- Modal: บังคับเปลี่ยนรหัส PIN 6 หลักเมื่อเข้าใช้งานครั้งแรก (v113) -->
+  <div id="studentForcePinModal" class="hidden fixed inset-0 bg-black/75 z-[80] flex items-center justify-center p-4">
+    <div class="card-surface rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-indigo-200 dark:border-indigo-800">
+      <div class="space-y-1 border-b dark:border-slate-700 pb-3">
+        <h3 class="font-bold text-base text-indigo-700 dark:text-indigo-300">🔐 ตั้งรหัสผ่าน (PIN) 6 หลักใหม่</h3>
+        <p class="text-xs text-slate-600 dark:text-slate-300">
+          เข้าใช้งานครั้งแรก กรุณาเปลี่ยนรหัสผ่านจากรหัสแรกที่ได้รับจากครู เป็น <b>ตัวเลข 6 หลัก</b> ที่จำได้ง่ายเพื่อความปลอดภัย
+        </p>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold mb-1">รหัส PIN ใหม่ (ตัวเลข 6 หลัก) *</label>
+          <input id="studentNewPin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="กรอกตัวเลข 6 หลัก เช่น 482915"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm tracking-widest bg-white dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block font-semibold mb-1">ยืนยันรหัส PIN ใหม่อีกครั้ง (6 หลัก) *</label>
+          <input id="studentNewPin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="กรอกตัวเลข 6 หลักให้ตรงกัน"
+            class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2.5 text-sm tracking-widest bg-white dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <p id="studentForcePinError" class="hidden text-rose-600 font-semibold"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="cancelStudentForcePinChange()" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-xs font-semibold">ยกเลิก</button>
+        <button id="studentForcePinSubmitBtn" type="button" onclick="submitStudentForcePinChange()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm">บันทึกรหัส 6 หลัก &amp; เข้าสู่ระบบ</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>
