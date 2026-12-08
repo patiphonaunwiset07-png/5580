@@ -137,6 +137,12 @@ function applyRolePermissionsToUI() {
   const teacherTabBtn = document.getElementById('tabBtn_teachers');
   const devMsgsTabBtn = document.getElementById('tabBtn_devmsgs');
   const masterTabBtn = document.getElementById('tabBtn_master');
+  const auditTabBtn = document.getElementById('tabBtn_auditlog');
+  const omrTabBtn = document.getElementById('tabBtn_omr');
+  const studentsTabBtn = document.getElementById('tabBtn_students');
+  const questionsTabBtn = document.getElementById('tabBtn_questions');
+  const settingsTabBtn = document.getElementById('tabBtn_settings');
+
   const openMasterBtn = document.getElementById('openMasterTabShortcutBtn');
   const directUploadWrap = document.getElementById('studentDirectFileUploadWrap');
   const downloadTplInline = document.getElementById('downloadTemplateBtnInline');
@@ -150,18 +156,36 @@ function applyRolePermissionsToUI() {
     badgeEl.classList.remove('hidden');
   }
 
-  const showAccounts = canManageAccounts();
-  const showMaster = canManageMasterRoster();
-  const isViewer = currentAdminRole === 'viewer';
+  const showAccounts = canManageAccounts();       // ระดับ 4: super_admin เท่านั้น
+  const showMaster = canManageMasterRoster();     // ระดับ 3-4: staff_admin, super_admin
+  const canEdit = canEditContent();               // ระดับ 2-4: teacher, staff_admin, super_admin
+  const isViewer = currentAdminRole === 'viewer'; // ระดับ 1: viewer
 
+  // 1. แสดง/ซ่อนแท็บเมนูด้านบนตามสิทธิ์จริง (อันไหนไม่มีสิทธิ์ไม่ขึ้นให้กด)
   teacherTabBtn?.classList.toggle('hidden', !showAccounts);
   devMsgsTabBtn?.classList.toggle('hidden', !showAccounts);
   masterTabBtn?.classList.toggle('hidden', !showMaster);
-  document.getElementById('tabBtn_auditlog')?.classList.toggle('hidden', !showMaster);
+  auditTabBtn?.classList.toggle('hidden', !showMaster);
+
+  omrTabBtn?.classList.toggle('hidden', !canEdit);
+  studentsTabBtn?.classList.toggle('hidden', !canEdit);
+  questionsTabBtn?.classList.toggle('hidden', !canEdit);
+  settingsTabBtn?.classList.toggle('hidden', !canEdit);
+
+  // 2. แสดง/ซ่อนปุ่มสร้างรอบและลบรอบ
+  document.getElementById('createSessionBtn')?.classList.toggle('hidden', !canEdit);
+  if (!canEdit) {
+    document.getElementById('deleteSessionBtn')?.classList.add('hidden');
+  }
+
+  // 3. การ์ดและเครื่องมือภายในแท็บจัดการนักเรียน
+  document.getElementById('studentPullMasterCard')?.classList.toggle('hidden', !canEdit);
+  document.getElementById('studentAddSingleCard')?.classList.toggle('hidden', !canEdit);
+  document.getElementById('studentBulkActionsBar')?.classList.toggle('hidden', !canEdit);
   openMasterBtn?.classList.toggle('hidden', !showMaster);
   directUploadWrap?.classList.toggle('hidden', !showMaster);
   downloadTplInline?.classList.toggle('hidden', !showMaster);
-  teacherHint?.classList.toggle('hidden', showMaster || isViewer);
+  teacherHint?.classList.toggle('hidden', showMaster || !canEdit);
 
   if (toolsTitle) {
     toolsTitle.textContent = showMaster
@@ -171,15 +195,21 @@ function applyRolePermissionsToUI() {
         : '🪪 เครื่องมือจัดการ PIN & ส่งออกรายชื่อ';
   }
 
-  // ซ่อน/ล็อกปุ่มแก้ไขและลบบนหน้าแอดมินเมื่อเป็นสิทธิ์ผู้ช่วยดูผล (viewer)
+  // 4. ซ่อนปุ่มแก้ไข/ลบทั้งหมดเมื่อไม่มีสิทธิ์แก้ไข (viewer)
   const writeSelectorIds = [
     'saveSettingsBtn', 'deleteAllResponsesBtn', 'deleteSelectedResponsesBtn',
     'createTeacherBtn', 'pullMasterRosterBtn'
   ];
   writeSelectorIds.forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.classList.toggle('hidden', isViewer);
+    if (el) el.classList.toggle('hidden', !canEdit);
   });
+
+  // หากกำลังเปิดแท็บที่ไม่มีสิทธิ์อยู่ ให้เด้งกลับไปหน้าสรุปผลอัตโนมัติ
+  const activeTabBtn = document.querySelector('[id^="tabBtn_"].tab-active');
+  if (activeTabBtn && activeTabBtn.classList.contains('hidden')) {
+    switchTab('summary');
+  }
 }
 
 async function resolveUserRoleAndUI(user) {
@@ -870,6 +900,9 @@ function subscribeRealtime() {
 }
 
 function switchTab(tab) {
+  if ((tab === 'teachers' || tab === 'devmsgs') && !canManageAccounts()) tab = 'summary';
+  if ((tab === 'master' || tab === 'auditlog') && !canManageMasterRoster()) tab = 'summary';
+  if ((tab === 'omr' || tab === 'students' || tab === 'questions' || tab === 'settings') && !canEditContent()) tab = 'summary';
   ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'auditlog', 'devmsgs'].forEach(t => {
     document.getElementById('tab_' + t)?.classList.toggle('hidden', t !== tab);
     document.getElementById('tabBtn_' + t)?.classList.toggle('tab-active', t === tab);

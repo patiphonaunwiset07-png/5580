@@ -94,7 +94,7 @@
             <span id="adminSessionIdBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-600 text-white font-semibold shrink-0">#1</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" onclick="openCreateSessionModal()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold shadow-sm transition">+ สร้างรอบใหม่</button>
+            <button id="createSessionBtn" type="button" onclick="openCreateSessionModal()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold shadow-sm transition">+ สร้างรอบใหม่</button>
             <button type="button" id="deleteSessionBtn" onclick="deleteCurrentSession()" class="hidden text-xs bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-1.5 rounded-lg font-medium transition">🗑️ ลบรอบนี้</button>
           </div>
         </div>
@@ -490,7 +490,7 @@
 
       <div id="tab_students" class="hidden space-y-4">
         <!-- ดึงรายชื่อจากคลังกลางของโรงเรียน -->
-        <div class="card-surface border border-emerald-200 dark:border-emerald-900/70 rounded-2xl shadow-sm p-5 space-y-3 bg-emerald-50/40 dark:bg-emerald-950/15">
+        <div id="studentPullMasterCard" class="card-surface border border-emerald-200 dark:border-emerald-900/70 rounded-2xl shadow-sm p-5 space-y-3 bg-emerald-50/40 dark:bg-emerald-950/15">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 class="font-bold text-sm text-emerald-800 dark:text-emerald-300">🏫 ดึงรายชื่อจากคลังกลางของโรงเรียนเข้ารอบนี้</h4>
@@ -523,7 +523,7 @@
         </div>
 
         <!-- เพิ่มนักเรียนรายคน -->
-        <div class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
+        <div id="studentAddSingleCard" class="card-surface border rounded-2xl shadow-sm p-5 space-y-3">
           <h4 class="font-bold text-sm">➕ เพิ่มรายชื่อนักเรียนรายคน</h4>
           <div class="grid grid-cols-2 sm:grid-cols-7 gap-2">
             <input id="addStClass" type="text" value="ม.1/1" placeholder="ชั้น/ทับ เช่น ม.1/1" class="rounded-lg border border-slate-300 dark:border-slate-600 px-3 py-2 text-xs bg-white dark:bg-slate-800" />
@@ -627,7 +627,7 @@
           <div id="studentRoomPillsWrap" class="flex flex-wrap items-center gap-1.5"></div>
 
           <!-- แถบเครื่องมือจัดการแบบเลือกติ๊กเฉพาะคน & รันเลขที่แยกตามชั้น -->
-          <div class="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3 space-y-2.5">
+          <div id="studentBulkActionsBar" class="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="inline-flex items-center gap-1 font-semibold px-2.5 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">

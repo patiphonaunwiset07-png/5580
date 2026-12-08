@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v107-ui-table-and-badge-fix';
+const CACHE_NAME = 'who-is-it-v108-role-ui-and-thai-errors';
 const ASSETS = [
   './',
   './index.html',

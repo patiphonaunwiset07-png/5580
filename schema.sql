@@ -987,3 +987,67 @@ where trim(coalesce(st.avatar_url, '')) = ''
       and trim(coalesce(st.full_name, '')) = trim(coalesce(m.full_name, ''))
     )
   );
+
+
+-- ==============================================================================
+-- อัปเดตสิทธิ์ระดับ 3 (staff_admin) ให้สร้างรอบและดึงรายชื่อเข้ารอบได้ (v108)
+-- ==============================================================================
+create or replace function public.is_active_staff()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.user_roles
+    where user_id = auth.uid()
+      and role in ('super_admin', 'staff_admin', 'teacher')
+      and is_active = true
+  );
+$$;
+
+grant execute on function public.is_active_staff() to authenticated;
+
+alter table public.survey_sessions
+  alter column owner_id set default auth.uid();
+
+drop policy if exists "Teacher manage own sessions" on public.survey_sessions;
+create policy "Teacher manage own sessions" on public.survey_sessions
+  for all to authenticated
+  using (
+    public.is_super_admin()
+    or public.is_master_roster_manager()
+    or (public.is_active_staff() and (owner_id = auth.uid() or owner_id is null))
+  )
+  with check (
+    public.is_super_admin()
+    or public.is_master_roster_manager()
+    or (public.is_active_staff() and (owner_id = auth.uid() or owner_id is null))
+  );
+
+drop policy if exists "Admin all students" on public.students;
+create policy "Admin all students" on public.students
+  for all to authenticated
+  using (
+    public.is_super_admin()
+    or public.is_master_roster_manager()
+    or exists (
+      select 1 from public.survey_sessions s
+      where s.id = students.session_id
+        and public.is_active_staff()
+        and (s.owner_id = auth.uid() or s.owner_id is null)
+    )
+  )
+  with check (
+    public.is_super_admin()
+    or public.is_master_roster_manager()
+    or exists (
+      select 1 from public.survey_sessions s
+      where s.id = students.session_id
+        and public.is_active_staff()
+        and (s.owner_id = auth.uid() or s.owner_id is null)
+    )
+  );
+
+notify pgrst, 'reload schema';
