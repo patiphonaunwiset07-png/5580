@@ -1051,3 +1051,45 @@ create policy "Admin all students" on public.students
   );
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- สายการดูแลแบบลำดับชั้น & เปิดให้ผู้ช่วยดูแล (viewer) มองเห็นรอบที่ดูแลได้ (v109)
+-- ==============================================================================
+alter table public.user_roles
+  add column if not exists supervised_by_user_id uuid references auth.users(id) on delete set null,
+  add column if not exists supervised_by_email text default '';
+
+drop policy if exists "Viewer read supervised sessions" on public.survey_sessions;
+create policy "Viewer read supervised sessions" on public.survey_sessions
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.user_roles me
+      where me.user_id = auth.uid()
+        and me.is_active = true
+        and (
+          me.role = 'super_admin'
+          or survey_sessions.owner_id = auth.uid()
+          or survey_sessions.owner_id = me.supervised_by_user_id
+          or (
+            me.role = 'staff_admin'
+            and exists (
+              select 1 from public.user_roles sub
+              where sub.user_id = survey_sessions.owner_id
+                and (sub.supervised_by_user_id = auth.uid() or sub.role in ('teacher', 'viewer'))
+            )
+          )
+          or (
+            me.role = 'teacher'
+            and exists (
+              select 1 from public.user_roles sub
+              where sub.user_id = survey_sessions.owner_id
+                and sub.supervised_by_user_id = auth.uid()
+            )
+          )
+        )
+    )
+  );
+
+notify pgrst, 'reload schema';

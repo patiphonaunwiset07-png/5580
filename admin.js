@@ -278,6 +278,7 @@ async function loadTeachersList() {
     allTeachersCache = rows;
     renderTeachersTable();
     renderSessionDropdown();
+    syncSupervisorPickerOptions();
   } catch (err) {
     console.warn('loadTeachersList:', err.message);
     showToast('โหลดรายชื่อครูไม่สำเร็จ: ' + err.message, true);
@@ -291,7 +292,7 @@ function renderTeachersTable() {
   if (countEl) countEl.textContent = allTeachersCache.length;
 
   if (allTeachersCache.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-6 text-center text-slate-400">ยังไม่มีข้อมูลบัญชีครู</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">ยังไม่มีข้อมูลบัญชีครู</td></tr>';
     return;
   }
 
@@ -300,7 +301,12 @@ function renderTeachersTable() {
     const rKey = t.role || 'teacher';
     const rMeta = getRoleMeta(rKey);
     const roleBadge = `<span class="${rMeta.pillCls}">${rMeta.label}</span>`;
-    const statusBadge = t.is_active !== false
+        const supObj = allTeachersCache.find(x => x.user_id === t.supervised_by_user_id) ||
+      allTeachersCache.find(x => t.supervised_by_email && String(x.email || '').toLowerCase() === String(t.supervised_by_email).toLowerCase());
+    const supLabel = rKey === 'super_admin'
+      ? '<span class="text-[11px] text-slate-400">สูงสุดในระบบ</span>'
+      : `<span class="text-[11px] font-medium text-slate-700 dark:text-slate-200">${escapeHtml(supObj?.full_name || t.supervised_by_email || 'ผู้ดูแลระบบสูงสุด')}</span>`;
+const statusBadge = t.is_active !== false
       ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">เปิดใช้งาน</span>'
       : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">ระงับสิทธิ์</span>';
 
@@ -330,6 +336,7 @@ function renderTeachersTable() {
         <td class="px-3 py-2.5 font-semibold">${escapeHtml(t.full_name || '-')}</td>
         <td class="px-3 py-2.5 text-slate-600 dark:text-slate-300">${escapeHtml(t.email || '-')}</td>
         <td class="px-3 py-2.5">${roleBadge}</td>
+      <td class="px-3 py-2.5 whitespace-nowrap">${supLabel}</td>
         <td class="px-3 py-2.5">${statusBadge}</td>
         <td class="px-3 py-2.5 text-right">${actionsHtml}</td>
       </tr>
@@ -418,14 +425,33 @@ async function createTeacherAccount() {
       throw new Error('ไม่สามารถสร้างบัญชีผู้ใช้ได้ (อาจมีอีเมลนี้ในระบบแล้ว)');
     }
 
-    // บันทึกระดับสิทธิ์ลงตาราง user_roles
-    const { error: roleErr } = await db.from('user_roles').upsert({
+    const supSel = document.getElementById('newTeacherSupervisor');
+    const supUserId = (supSel?.value || '').trim() || (currentAdminUser?.id || null);
+    const supMember = allTeachersCache.find(t => t.user_id === supUserId);
+    const supEmail = (supMember?.email || currentAdminUser?.email || '').trim().toLowerCase();
+
+    // บันทึกระดับสิทธิ์และสายการดูแลลงตาราง user_roles
+    const rolePayload = {
       user_id: newUserId,
       email,
       full_name: fullName,
       role,
-      is_active: true
-    }, { onConflict: 'user_id' });
+      is_active: true,
+      supervised_by_user_id: role === 'super_admin' ? null : supUserId,
+      supervised_by_email: role === 'super_admin' ? '' : supEmail
+    };
+    let { error: roleErr } = await db.from('user_roles').upsert(rolePayload, { onConflict: 'user_id' });
+    if (roleErr && /column|schema cache/i.test(roleErr.message || '')) {
+      const fallbackRolePayload = {
+        user_id: newUserId,
+        email,
+        full_name: fullName,
+        role,
+        is_active: true
+      };
+      const retryRole = await db.from('user_roles').upsert(fallbackRolePayload, { onConflict: 'user_id' });
+      roleErr = retryRole.error;
+    }
     if (roleErr) throw roleErr;
 
     // สร้างรอบแบบสอบถามเริ่มต้นพร้อมคำถาม 15 ข้อให้ครูใหม่ทันที
@@ -563,20 +589,72 @@ async function initTeacherSessions(user) {
 
   let rows = list || [];
 
-  // หากมีรอบเก่าที่ยังไม่มีเจ้าของ (owner_id เป็น null) ให้ครูที่ล็อกอินรับสิทธิ์ดูแลอัตโนมัติ
-  const unclaimed = rows.filter(r => !r.owner_id);
-  if (unclaimed.length > 0 && user?.id) {
-    for (const u of unclaimed) {
-      try {
-        await db.from('survey_sessions').update({ owner_id: user.id, owner_email: user.email || '' }).eq('id', u.id);
-        u.owner_id = user.id;
-        u.owner_email = user.email || '';
-      } catch (_) {}
+  // ดึงข้อมูลสายการดูแลของบัญชีที่ล็อกอินและทีมในระบบ เพื่อกรองรอบตามลำดับชั้นสิทธิ์
+  let myRoleRow = null;
+  let teamRows = [];
+  if (user?.id) {
+    try {
+      const { data: rData } = await db.from('user_roles').select('*');
+      teamRows = rData || [];
+      myRoleRow = teamRows.find(r => r.user_id === user.id) || null;
+    } catch (_) {}
+  }
+  const effRole = myRoleRow?.role || currentAdminRole || 'teacher';
+
+  if (effRole !== 'viewer') {
+    const unclaimed = rows.filter(r => !r.owner_id);
+    if (unclaimed.length > 0 && user?.id) {
+      for (const u of unclaimed) {
+        try {
+          await db.from('survey_sessions').update({ owner_id: user.id, owner_email: user.email || '' }).eq('id', u.id);
+          u.owner_id = user.id;
+          u.owner_email = user.email || '';
+        } catch (_) {}
+      }
     }
   }
 
-  // หากเป็นบัญชีครูใหม่ที่ยังไม่มีรอบแบบสอบถามเลย ให้สร้างรอบแรกให้อัตโนมัติพร้อมคำถาม 15 ข้อ
-  if (rows.length === 0 && user?.id) {
+  // กรองรอบตามลำดับชั้น:
+  // ระดับ 4 (super_admin): เห็นทุกรอบ
+  // ระดับ 3 (staff_admin): เห็นรอบของตน + รอบของครูและผู้ช่วยดูแลที่อยู่ใต้การดูแล
+  // ระดับ 2 (teacher): เห็นรอบของตน + รอบของผู้ช่วยดูแลที่อยู่ใต้การดูแลของตน
+  // ระดับ 1 (viewer): เห็นรอบของครู/ผู้ดูแลหลักที่คุมตนอยู่ (และรอบของตนหากมี)
+  if (effRole === 'viewer' && user?.id) {
+    const allowedOwnerIds = new Set([user.id]);
+    if (myRoleRow?.supervised_by_user_id) allowedOwnerIds.add(myRoleRow.supervised_by_user_id);
+    const supEmail = String(myRoleRow?.supervised_by_email || '').trim().toLowerCase();
+    const visibleRows = rows.filter(r => {
+      if (r.owner_id && allowedOwnerIds.has(r.owner_id)) return true;
+      if (supEmail && String(r.owner_email || '').trim().toLowerCase() === supEmail) return true;
+      return false;
+    });
+    if (visibleRows.length > 0) {
+      rows = visibleRows;
+    }
+  } else if (effRole === 'teacher' && user?.id) {
+    const allowedOwnerIds = new Set([user.id]);
+    const myEmail = String(user.email || '').trim().toLowerCase();
+    teamRows.forEach(m => {
+      const isMySub = m.supervised_by_user_id === user.id ||
+        (myEmail && String(m.supervised_by_email || '').trim().toLowerCase() === myEmail);
+      if (isMySub && m.user_id) allowedOwnerIds.add(m.user_id);
+    });
+    const visibleRows = rows.filter(r => !r.owner_id || allowedOwnerIds.has(r.owner_id));
+    if (visibleRows.length > 0) rows = visibleRows;
+  } else if (effRole === 'staff_admin' && user?.id) {
+    const allowedOwnerIds = new Set([user.id]);
+    const myEmail = String(user.email || '').trim().toLowerCase();
+    teamRows.forEach(m => {
+      const isUnderMe = m.supervised_by_user_id === user.id ||
+        (myEmail && String(m.supervised_by_email || '').trim().toLowerCase() === myEmail) ||
+        m.role === 'teacher' || m.role === 'viewer';
+      if (isUnderMe && m.user_id) allowedOwnerIds.add(m.user_id);
+    });
+    const visibleRows = rows.filter(r => !r.owner_id || allowedOwnerIds.has(r.owner_id));
+    if (visibleRows.length > 0) rows = visibleRows;
+  }
+
+  if (rows.length === 0 && user?.id && effRole !== 'viewer') {
     const { data: created, error: createErr } = await db
       .from('survey_sessions')
       .insert([{
@@ -5597,5 +5675,36 @@ async function removeAdminMasterAvatar(masterId) {
     showToast('ลบรูปโปรไฟล์ออกจากคลังกลางแล้ว');
   } catch (err) {
     showToast('ลบรูปไม่สำเร็จ: ' + err.message, true);
+  }
+}
+
+
+function syncSupervisorPickerOptions() {
+  const sel = document.getElementById('newTeacherSupervisor');
+  const roleSel = document.getElementById('newTeacherRole');
+  if (!sel) return;
+  const chosenRole = roleSel?.value || 'viewer';
+  const prevVal = sel.value;
+
+  const candidates = (allTeachersCache || []).filter(t => {
+    if (chosenRole === 'viewer') return ['teacher', 'staff_admin', 'super_admin'].includes(t.role);
+    if (chosenRole === 'teacher') return ['staff_admin', 'super_admin'].includes(t.role);
+    if (chosenRole === 'staff_admin') return t.role === 'super_admin';
+    return false;
+  });
+
+  const defaultLabel = chosenRole === 'viewer'
+    ? '-- เลือกครูหรือผู้ดูแลที่คุมผู้ช่วยคนนี้ --'
+    : chosenRole === 'teacher'
+      ? '-- ผู้ดูแลระบบประจำ / ผู้ดูแลระบบสูงสุด --'
+      : '-- ผู้ดูแลระบบสูงสุด --';
+
+  sel.innerHTML = `<option value="">${defaultLabel}</option>` +
+    candidates.map(c => `<option value="${escapeJs(c.user_id)}">${escapeHtml(c.full_name || c.email)} (${escapeHtml(getRoleMeta(c.role).label)})</option>`).join('');
+
+  if (prevVal && candidates.some(c => c.user_id === prevVal)) {
+    sel.value = prevVal;
+  } else if (currentAdminUser?.id && candidates.some(c => c.user_id === currentAdminUser.id)) {
+    sel.value = currentAdminUser.id;
   }
 }

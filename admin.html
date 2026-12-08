@@ -1264,7 +1264,7 @@
             </span>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
             <div>
               <label class="block font-semibold mb-1">ชื่อ-นามสกุลครู *</label>
               <input id="newTeacherName" type="text" placeholder="เช่น ครูสมศรี ใจดี" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none" />
@@ -1279,11 +1279,17 @@
             </div>
             <div>
               <label class="block font-semibold mb-1">ระดับสิทธิ์</label>
-              <select id="newTeacherRole" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none">
-                <option value="viewer">👀 ผู้ช่วยดูผล (ดูผล/กราฟ/คำตอบ/PDF/Excel อย่างเดียว)</option>
+              <select id="newTeacherRole" onchange="syncSupervisorPickerOptions()" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none">
+                <option value="viewer">👀 ผู้ช่วยดูผล (ดูผลรอบที่ดูแล &amp; ส่งออกรายงาน)</option>
                 <option value="teacher">👩‍🏫 ครู (จัดการรอบ/คำถาม/นักเรียนของตน)</option>
-                <option value="staff_admin">🛠️ ผู้ดูแลระบบประจำ (จัดการหลายรอบ &amp; คลังรายชื่อ)</option>
-                <option value="super_admin">👑 ผู้ดูแลระบบสูงสุด (ทำได้ทุกอย่าง + จัดการครู)</option>
+                <option value="staff_admin">🛠️ ผู้ดูแลระบบประจำ (คุมครู/ผู้ช่วย &amp; คลังรายชื่อ)</option>
+                <option value="super_admin">👑 ผู้ดูแลระบบสูงสุด (คุมทั้งหมด + จัดการบัญชี)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold mb-1">อยู่ใต้การดูแลของ</label>
+              <select id="newTeacherSupervisor" class="w-full rounded-xl border border-slate-300 dark:border-slate-600 px-3 py-2 bg-white dark:bg-slate-800 outline-none">
+                <option value="">-- ผู้ดูแลระบบสูงสุด (ค่าเริ่มต้น) --</option>
               </select>
             </div>
             <div class="flex items-end">
@@ -1320,6 +1326,7 @@
                   <th class="px-3 py-2.5">ชื่อ-นามสกุล</th>
                   <th class="px-3 py-2.5">อีเมล</th>
                   <th class="px-3 py-2.5">ระดับสิทธิ์</th>
+                  <th class="px-3 py-2.5">ผู้ดูแลหลัก</th>
                   <th class="px-3 py-2.5">สถานะ</th>
                   <th class="px-3 py-2.5 text-right">จัดการสิทธิ์</th>
                 </tr>

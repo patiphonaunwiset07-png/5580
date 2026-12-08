@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v108-role-ui-and-thai-errors';
+const CACHE_NAME = 'who-is-it-v109-role-hierarchy-viewer-sessions';
 const ASSETS = [
   './',
   './index.html',
