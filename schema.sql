@@ -1093,3 +1093,91 @@ create policy "Viewer read supervised sessions" on public.survey_sessions
   );
 
 notify pgrst, 'reload schema';
+
+
+-- ==============================================================================
+-- อัปเดตสิทธิ์ให้ผู้ดูแลระบบประจำ (staff_admin) และผู้ดูแลสูงสุด (super_admin)
+-- สามารถจับคู่ผู้ช่วยดูแลกับครู และเปิดสิทธิ์อ่านข้อมูลในรอบที่ดูแลได้ครบ (v110)
+-- ==============================================================================
+alter table public.user_roles
+  add column if not exists supervised_by_user_id uuid references auth.users(id) on delete set null,
+  add column if not exists supervised_by_email text default '';
+
+drop policy if exists "Read own or admin roles" on public.user_roles;
+create policy "Read own or admin roles" on public.user_roles
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or public.is_super_admin()
+    or public.is_master_roster_manager()
+    or supervised_by_user_id = auth.uid()
+  );
+
+drop policy if exists "Staff admin manage sub roles" on public.user_roles;
+create policy "Staff admin manage sub roles" on public.user_roles
+  for all to authenticated
+  using (
+    public.is_super_admin()
+    or (public.is_master_roster_manager() and role in ('teacher', 'viewer'))
+  )
+  with check (
+    public.is_super_admin()
+    or (public.is_master_roster_manager() and role in ('teacher', 'viewer'))
+  );
+
+create or replace function public.can_view_session_data(p_session_id bigint)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.survey_sessions s
+    join public.user_roles me on me.user_id = auth.uid()
+    where s.id = p_session_id
+      and me.is_active = true
+      and (
+        me.role = 'super_admin'
+        or s.owner_id = auth.uid()
+        or s.owner_id is null
+        or s.owner_id = me.supervised_by_user_id
+        or (
+          me.role = 'staff_admin'
+          and exists (
+            select 1 from public.user_roles sub
+            where sub.user_id = s.owner_id
+              and (sub.supervised_by_user_id = auth.uid() or sub.role in ('teacher', 'viewer'))
+          )
+        )
+        or (
+          me.role = 'teacher'
+          and exists (
+            select 1 from public.user_roles sub
+            where sub.user_id = s.owner_id
+              and sub.supervised_by_user_id = auth.uid()
+          )
+        )
+      )
+  );
+$$;
+
+grant execute on function public.can_view_session_data(bigint) to authenticated;
+
+drop policy if exists "Hierarchy read students" on public.students;
+create policy "Hierarchy read students" on public.students
+  for select to authenticated
+  using (public.can_view_session_data(session_id));
+
+drop policy if exists "Hierarchy read questions" on public.questions;
+create policy "Hierarchy read questions" on public.questions
+  for select to authenticated
+  using (public.can_view_session_data(session_id));
+
+drop policy if exists "Hierarchy read responses" on public.responses;
+create policy "Hierarchy read responses" on public.responses
+  for select to authenticated
+  using (public.can_view_session_data(session_id));
+
+notify pgrst, 'reload schema';

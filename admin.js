@@ -120,6 +120,10 @@ function canManageAccounts() {
   return currentAdminRole === 'super_admin';
 }
 
+function canManageTeamHierarchy() {
+  return currentAdminRole === 'super_admin' || currentAdminRole === 'staff_admin';
+}
+
 function canManageMasterRoster() {
   return currentAdminRole === 'super_admin' || currentAdminRole === 'staff_admin';
 }
@@ -157,15 +161,35 @@ function applyRolePermissionsToUI() {
   }
 
   const showAccounts = canManageAccounts();       // ระดับ 4: super_admin เท่านั้น
+  const showTeam = canManageTeamHierarchy();      // ระดับ 3-4: staff_admin, super_admin (กำหนดสิทธิ์/จับคู่ผู้ช่วยดูแล-ครู)
   const showMaster = canManageMasterRoster();     // ระดับ 3-4: staff_admin, super_admin
   const canEdit = canEditContent();               // ระดับ 2-4: teacher, staff_admin, super_admin
   const isViewer = currentAdminRole === 'viewer'; // ระดับ 1: viewer
 
   // 1. แสดง/ซ่อนแท็บเมนูด้านบนตามสิทธิ์จริง (อันไหนไม่มีสิทธิ์ไม่ขึ้นให้กด)
-  teacherTabBtn?.classList.toggle('hidden', !showAccounts);
+  teacherTabBtn?.classList.toggle('hidden', !showTeam);
+  if (teacherTabBtn) {
+    teacherTabBtn.innerHTML = showAccounts
+      ? '👑 จัดการครู &amp; สิทธิ์'
+      : '👥 จับคู่ผู้ช่วย &amp; ทีมครู';
+  }
   devMsgsTabBtn?.classList.toggle('hidden', !showAccounts);
   masterTabBtn?.classList.toggle('hidden', !showMaster);
   auditTabBtn?.classList.toggle('hidden', !showMaster);
+
+  // ปรับตัวเลือกในฟอร์มเพิ่มบัญชีตามระดับสิทธิ์ของผู้สร้าง (staff_admin เพิ่มได้เฉพาะผู้ช่วยดูแล/ครูใต้สังกัด)
+  const newRoleSel = document.getElementById('newTeacherRole');
+  if (newRoleSel) {
+    Array.from(newRoleSel.options).forEach(opt => {
+      if (opt.value === 'super_admin' || opt.value === 'staff_admin') {
+        opt.hidden = !showAccounts;
+        opt.disabled = !showAccounts;
+      }
+    });
+    if (!showAccounts && (newRoleSel.value === 'super_admin' || newRoleSel.value === 'staff_admin')) {
+      newRoleSel.value = 'viewer';
+    }
+  }
 
   omrTabBtn?.classList.toggle('hidden', !canEdit);
   studentsTabBtn?.classList.toggle('hidden', !canEdit);
@@ -258,7 +282,7 @@ async function resolveUserRoleAndUI(user) {
 }
 
 async function loadTeachersList() {
-  if (!canManageAccounts()) return;
+  if (!canManageTeamHierarchy()) return;
   try {
     const { data, error } = await db
       .from('user_roles')
@@ -301,11 +325,26 @@ function renderTeachersTable() {
     const rKey = t.role || 'teacher';
     const rMeta = getRoleMeta(rKey);
     const roleBadge = `<span class="${rMeta.pillCls}">${rMeta.label}</span>`;
-        const supObj = allTeachersCache.find(x => x.user_id === t.supervised_by_user_id) ||
-      allTeachersCache.find(x => t.supervised_by_email && String(x.email || '').toLowerCase() === String(t.supervised_by_email).toLowerCase());
+        const supCandidates = allTeachersCache.filter(x => {
+      if (x.user_id === t.user_id) return false;
+      if (rKey === 'viewer') return ['teacher', 'staff_admin', 'super_admin'].includes(x.role);
+      if (rKey === 'teacher') return ['staff_admin', 'super_admin'].includes(x.role);
+      if (rKey === 'staff_admin') return x.role === 'super_admin';
+      return false;
+    });
+    const currentSupId = t.supervised_by_user_id ||
+      (allTeachersCache.find(x => t.supervised_by_email && String(x.email || '').toLowerCase() === String(t.supervised_by_email).toLowerCase())?.user_id || '');
+    const canEditThisRow = currentAdminRole === 'super_admin' || (currentAdminRole === 'staff_admin' && (rKey === 'viewer' || rKey === 'teacher'));
+
     const supLabel = rKey === 'super_admin'
       ? '<span class="text-[11px] text-slate-400">สูงสุดในระบบ</span>'
-      : `<span class="text-[11px] font-medium text-slate-700 dark:text-slate-200">${escapeHtml(supObj?.full_name || t.supervised_by_email || 'ผู้ดูแลระบบสูงสุด')}</span>`;
+      : canEditThisRow
+        ? `<select onchange="changeTeacherSupervisor('${escapeJs(t.user_id)}', this.value)" title="กำหนดครูหรือผู้ดูแลที่รับผิดชอบ"
+            class="rounded-lg border border-slate-300 dark:border-slate-600 px-2 py-1 text-[11px] bg-white dark:bg-slate-800 max-w-[195px]">
+            <option value="">-- ยังไม่ระบุผู้ดูแล --</option>
+            ${supCandidates.map(c => `<option value="${escapeJs(c.user_id)}" ${c.user_id === currentSupId ? 'selected' : ''}>${escapeHtml(c.full_name || c.email)} (${escapeHtml(getRoleMeta(c.role).label)})</option>`).join('')}
+          </select>`
+        : `<span class="text-[11px] font-medium text-slate-700 dark:text-slate-200">${escapeHtml(allTeachersCache.find(x => x.user_id === currentSupId)?.full_name || t.supervised_by_email || '-')}</span>`;
 const statusBadge = t.is_active !== false
       ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">เปิดใช้งาน</span>'
       : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">ระงับสิทธิ์</span>';
@@ -370,13 +409,16 @@ function copyCreatedTeacherCred() {
 }
 
 async function createTeacherAccount() {
-  if (currentAdminRole !== 'super_admin') {
-    return showToast('เฉพาะผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มบัญชีครูได้', true);
+  if (!canManageTeamHierarchy()) {
+    return showToast('เฉพาะผู้ดูแลระบบประจำหรือผู้ดูแลระบบสูงสุดเท่านั้นที่เพิ่มบัญชีและจับคู่ผู้ช่วยได้', true);
   }
   const fullName = (document.getElementById('newTeacherName')?.value || '').trim();
   const email = (document.getElementById('newTeacherEmail')?.value || '').trim().toLowerCase();
   let password = (document.getElementById('newTeacherPassword')?.value || '').trim();
-  const role = document.getElementById('newTeacherRole')?.value || 'teacher';
+  let role = document.getElementById('newTeacherRole')?.value || 'viewer';
+  if (currentAdminRole === 'staff_admin' && (role === 'super_admin' || role === 'staff_admin')) {
+    role = 'viewer';
+  }
 
   if (!fullName || !email) {
     return showToast('กรุณากรอกชื่อครูและอีเมลให้ครบ', true);
@@ -499,7 +541,11 @@ async function createTeacherAccount() {
 }
 
 async function toggleTeacherRole(userId, nextRole) {
-  if (!canManageAccounts()) return;
+  if (!canManageTeamHierarchy()) return;
+  if (currentAdminRole === 'staff_admin' && (nextRole === 'super_admin' || nextRole === 'staff_admin')) {
+    renderTeachersTable();
+    return showToast('ผู้ดูแลระบบประจำกำหนดสิทธิ์ได้เฉพาะผู้ช่วยดูแลและครู', true);
+  }
   const label = getRoleMeta(nextRole).label;
   if (!confirm(`ยืนยันเปลี่ยนระดับสิทธิ์บัญชีนี้เป็น "${label}" ใช่หรือไม่?`)) {
     renderTeachersTable();
@@ -978,7 +1024,8 @@ function subscribeRealtime() {
 }
 
 function switchTab(tab) {
-  if ((tab === 'teachers' || tab === 'devmsgs') && !canManageAccounts()) tab = 'summary';
+  if (tab === 'devmsgs' && !canManageAccounts()) tab = 'summary';
+  if (tab === 'teachers' && !canManageTeamHierarchy()) tab = 'summary';
   if ((tab === 'master' || tab === 'auditlog') && !canManageMasterRoster()) tab = 'summary';
   if ((tab === 'omr' || tab === 'students' || tab === 'questions' || tab === 'settings') && !canEditContent()) tab = 'summary';
   ['summary', 'certs', 'responses', 'omr', 'students', 'questions', 'qr', 'settings', 'master', 'teachers', 'auditlog', 'devmsgs'].forEach(t => {
@@ -5704,7 +5751,43 @@ function syncSupervisorPickerOptions() {
 
   if (prevVal && candidates.some(c => c.user_id === prevVal)) {
     sel.value = prevVal;
+  } else if (chosenRole === 'viewer' && candidates.some(c => c.role === 'teacher')) {
+    const firstTeacher = candidates.find(c => c.role === 'teacher');
+    if (firstTeacher) sel.value = firstTeacher.user_id;
   } else if (currentAdminUser?.id && candidates.some(c => c.user_id === currentAdminUser.id)) {
     sel.value = currentAdminUser.id;
+  }
+}
+
+async function changeTeacherSupervisor(userId, supUserId) {
+  if (!canManageTeamHierarchy()) return;
+  const targetUser = allTeachersCache.find(t => t.user_id === userId);
+  if (!targetUser) return;
+  if (currentAdminRole === 'staff_admin' && !['viewer', 'teacher'].includes(targetUser.role)) {
+    renderTeachersTable();
+    return showToast('ผู้ดูแลระบบประจำกำหนดผู้ดูแลได้เฉพาะบัญชีผู้ช่วยดูแลและครู', true);
+  }
+
+  const supMember = allTeachersCache.find(t => t.user_id === supUserId) || null;
+  const supEmail = supMember ? String(supMember.email || '').trim().toLowerCase() : '';
+
+  try {
+    const { error } = await db
+      .from('user_roles')
+      .update({
+        supervised_by_user_id: supUserId || null,
+        supervised_by_email: supEmail
+      })
+      .eq('user_id', userId);
+    if (error) throw error;
+
+    targetUser.supervised_by_user_id = supUserId || null;
+    targetUser.supervised_by_email = supEmail;
+    const supName = supMember ? (supMember.full_name || supMember.email) : 'ไม่ระบุ';
+    logAdminAudit('assign_supervisor', `กำหนดให้ ${targetUser.full_name || targetUser.email} อยู่ใต้การดูแลของ ${supName}`, null);
+    showToast(`กำหนดให้ "${targetUser.full_name || targetUser.email}" ช่วยดูแล "${supName}" เรียบร้อยแล้ว`);
+  } catch (err) {
+    renderTeachersTable();
+    showToast('บันทึกผู้ดูแลหลักไม่สำเร็จ: ' + err.message, true);
   }
 }

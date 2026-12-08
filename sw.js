@@ -1,4 +1,4 @@
-const CACHE_NAME = 'who-is-it-v109-role-hierarchy-viewer-sessions';
+const CACHE_NAME = 'who-is-it-v110-assign-helper-to-teacher';
 const ASSETS = [
   './',
   './index.html',
